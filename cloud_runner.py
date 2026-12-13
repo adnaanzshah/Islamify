@@ -15,6 +15,7 @@ from core.video_engine import DYNAMIC_SPRITE_DIR
 
 BASE_DIR = Path(__file__).resolve().parent
 CONFIG_FILE = BASE_DIR / "studio_config.txt"
+CHANNEL_FILE = BASE_DIR / "channel.txt"
 MAX_SAFE_UPLOADS = 6
 MAX_PER_RUN = 3  # 2 daily runs x 3 = up to 6/day during catch-up
 MAX_CACHED_SPRITES = 60  # FIFO cap: pops oldest sprite only when exceeded
@@ -30,11 +31,42 @@ CLAIM_FRIENDLY_RECITERS = [
 ]
 
 SAFETY_BLOCKLIST = {
-    "blood", "satan", "devil", "hell", "hellfire", "curse", "kill", "slay",
-    "slaughter", "war", "battle", "weapon", "sword", "torture", "torment",
-    "punish", "punishment", "wrath", "revenge", "enemy", "enemies", "idol",
-    "idolatry", "hypocrite", "hypocrites", "dark", "ritual", "demon", "evil",
-    "destroy", "destruction", "burning", "blaze", "shackle", "chains", "hate",
+    "blood",
+    "satan",
+    "devil",
+    "hell",
+    "hellfire",
+    "curse",
+    "kill",
+    "slay",
+    "slaughter",
+    "war",
+    "battle",
+    "weapon",
+    "sword",
+    "torture",
+    "torment",
+    "punish",
+    "punishment",
+    "wrath",
+    "revenge",
+    "enemy",
+    "enemies",
+    "idol",
+    "idolatry",
+    "hypocrite",
+    "hypocrites",
+    "dark",
+    "ritual",
+    "demon",
+    "evil",
+    "destroy",
+    "destruction",
+    "burning",
+    "blaze",
+    "shackle",
+    "chains",
+    "hate",
 }
 
 
@@ -87,9 +119,9 @@ def prune_sprite_queue_fifo(
 def build_daily_slots_ist(target_date_utc: datetime) -> List[datetime]:
     """
     Generate 3 daily publish times in IST for target_date, rounded to :00 or :30:
-      - Slot 1: 10:00 AM – 01:30 PM IST
-      - Slot 2: 02:00 PM – 05:30 PM IST
-      - Slot 3: 06:00 PM – 09:30 PM IST
+    - Slot 1: 10:00 AM – 01:30 PM IST
+    - Slot 2: 02:00 PM – 05:30 PM IST
+    - Slot 3: 06:00 PM – 09:30 PM IST
     """
     target_ist = target_date_utc.astimezone(IST).replace(
         hour=0, minute=0, second=0, microsecond=0
@@ -110,7 +142,9 @@ def _parse_iso_utc(raw: str) -> Optional[datetime]:
     if not raw:
         return None
     try:
-        return datetime.fromisoformat(raw.replace("Z", "+00:00")).astimezone(timezone.utc)
+        return datetime.fromisoformat(raw.replace("Z", "+00:00")).astimezone(
+            timezone.utc
+        )
     except Exception:
         return None
 
@@ -122,14 +156,6 @@ def inspect_youtube_buffer(
     catchup_per_day: int,
     max_per_day: int,
 ) -> Dict[str, Any]:
-    """
-    Inspect upcoming scheduled videos on the YouTube channel and compute:
-      - scheduled_count: number of videos scheduled in the future
-      - furthest_utc: furthest scheduled publishAt timestamp (UTC)
-      - buffer_days: how many days ahead the channel is currently covered
-      - recommended_daily: dynamic daily upload target (steady vs ramp-down vs catch-up)
-      - next_schedule_start_utc: earliest date to place the next new batch
-    """
     now_utc = datetime.now(timezone.utc)
     future_dates: List[datetime] = []
 
@@ -141,9 +167,10 @@ def inspect_youtube_buffer(
             if dt and dt > now_utc:
                 future_dates.append(dt)
     except Exception as exc:
-        print(f"[buffer] Channel sync fallback (treating queue as unknown/empty): {exc}")
+        print(
+            f"[buffer] Channel sync fallback (treating queue as unknown/empty): {exc}"
+        )
 
-    # Direct API check for private+scheduled videos if sync cache didn't return publishAt
     if not future_dates:
         yt = (
             getattr(studio.youtube_api, "service", None)
@@ -155,19 +182,27 @@ def inspect_youtube_buffer(
                 ch = yt.channels().list(part="contentDetails", mine=True).execute()
                 items = ch.get("items") or []
                 if items:
-                    uploads_id = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
-                    pl = yt.playlistItems().list(
-                        part="contentDetails", playlistId=uploads_id, maxResults=50
-                    ).execute()
+                    uploads_id = items[0]["contentDetails"]["relatedPlaylists"][
+                        "uploads"
+                    ]
+                    pl = (
+                        yt.playlistItems()
+                        .list(
+                            part="contentDetails", playlistId=uploads_id, maxResults=50
+                        )
+                        .execute()
+                    )
                     vid_ids = [
                         it["contentDetails"]["videoId"]
                         for it in (pl.get("items") or [])
                         if it.get("contentDetails", {}).get("videoId")
                     ]
                     if vid_ids:
-                        vresp = yt.videos().list(
-                            part="status", id=",".join(vid_ids[:50])
-                        ).execute()
+                        vresp = (
+                            yt.videos()
+                            .list(part="status", id=",".join(vid_ids[:50]))
+                            .execute()
+                        )
                         for vobj in vresp.get("items") or []:
                             st = vobj.get("status") or {}
                             raw_pub = st.get("publishAt") or ""
@@ -180,12 +215,13 @@ def inspect_youtube_buffer(
     scheduled_count = len(future_dates)
     if future_dates:
         furthest_utc = max(future_dates)
-        buffer_days = round(max(0.0, (furthest_utc - now_utc).total_seconds() / 86400.0), 1)
+        buffer_days = round(
+            max(0.0, (furthest_utc - now_utc).total_seconds() / 86400.0), 1
+        )
         next_start_utc = furthest_utc + timedelta(hours=4)
     else:
         furthest_utc = None
         buffer_days = 0.0
-        # Fresh channel or empty queue: start scheduling from today/tomorrow cleanly
         next_start_utc = now_utc + timedelta(hours=2)
 
     if buffer_days < 3.0:
@@ -251,36 +287,10 @@ def _get_reciter_pool(cfg: Dict[str, Any]) -> List[str]:
     return list(CLAIM_FRIENDLY_RECITERS)
 
 
-def read_config() -> Dict[str, Any]:
-    today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    cfg: Dict[str, Any] = {
-        "CHANNEL_NAME": "Islamify",
-        "CHANNEL_HANDLE": "@islamify-ai",
-        "CHANNEL_HASHTAG": "#islamify-ai",
-        "RECITER_ORDER": ",".join(CLAIM_FRIENDLY_RECITERS),
-        "UPLOAD_TO_YOUTUBE": True,
-        "DYNAMIC_BUFFER": True,
-        "DEBUG_MODE": False,
-        "TARGET_BUFFER_DAYS": SCHEDULE_AHEAD_DAYS,
-        "STEADY_UPLOADS_PER_DAY": 3,
-        "CATCHUP_UPLOADS_PER_DAY": 5,
-        "MAX_UPLOADS_PER_DAY": MAX_SAFE_UPLOADS,
-        "UPLOADS_PER_DAY": 3,
-        "UPLOAD_MODE": "schedule",
-        "GAP_MINUTES": 180,
-        "TARGET_DURATION_SEC": 15,
-        "SCHEDULE_AHEAD_DAYS": SCHEDULE_AHEAD_DAYS,
-        "TODAY_DATE_UTC": today_utc,
-        "UPLOADED_TODAY": 0,
-        "SERIES_INDEX": 0,
-        "SERIES_NEXT_AYAH": 1,
-        "SERIES_RECITER": "",
-        "SLOT_INDEX_TODAY": 0,
-    }
-    if not CONFIG_FILE.exists():
-        return cfg
-
-    for line in CONFIG_FILE.read_text(encoding="utf-8").splitlines():
+def _apply_kv_file(path: Path, cfg: Dict[str, Any]) -> None:
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
         s = line.strip()
         if not s or s.startswith("#") or s.startswith("[") or "=" not in s:
             continue
@@ -288,7 +298,10 @@ def read_config() -> Dict[str, Any]:
         k, v = k.strip().upper(), v.strip()
         if k in ("DEBUG_MODE", "UPLOAD_TO_YOUTUBE", "DYNAMIC_BUFFER"):
             cfg[k] = v.lower() in ("true", "1", "yes", "on")
-        elif k in ("CHANNEL_NAME", "CHANNEL_HANDLE", "CHANNEL_HASHTAG", "RECITER_ORDER") and v:
+        elif (
+            k in ("CHANNEL_NAME", "CHANNEL_HANDLE", "CHANNEL_HASHTAG", "RECITER_ORDER")
+            and v
+        ):
             cfg[k] = v
         elif k in (
             "UPLOADS_PER_DAY",
@@ -320,6 +333,39 @@ def read_config() -> Dict[str, Any]:
             cfg[k] = v
         elif k == "SERIES_RECITER" and v:
             cfg[k] = v
+
+
+def read_config() -> Dict[str, Any]:
+    today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    cfg: Dict[str, Any] = {
+        "CHANNEL_NAME": "Islamify",
+        "CHANNEL_HANDLE": "@islamify-ai",
+        "CHANNEL_HASHTAG": "#islamify-ai",
+        "RECITER_ORDER": ",".join(CLAIM_FRIENDLY_RECITERS),
+        "UPLOAD_TO_YOUTUBE": True,
+        "DYNAMIC_BUFFER": True,
+        "DEBUG_MODE": False,
+        "TARGET_BUFFER_DAYS": SCHEDULE_AHEAD_DAYS,
+        "STEADY_UPLOADS_PER_DAY": 3,
+        "CATCHUP_UPLOADS_PER_DAY": 5,
+        "MAX_UPLOADS_PER_DAY": MAX_SAFE_UPLOADS,
+        "UPLOADS_PER_DAY": 3,
+        "UPLOAD_MODE": "schedule",
+        "GAP_MINUTES": 180,
+        "TARGET_DURATION_SEC": 15,
+        "SCHEDULE_AHEAD_DAYS": SCHEDULE_AHEAD_DAYS,
+        "TODAY_DATE_UTC": today_utc,
+        "UPLOADED_TODAY": 0,
+        "SERIES_INDEX": 0,
+        "SERIES_NEXT_AYAH": 1,
+        "SERIES_RECITER": "",
+        "SLOT_INDEX_TODAY": 0,
+    }
+
+    # 1. Load runtime state from studio_config.txt
+    _apply_kv_file(CONFIG_FILE, cfg)
+    # 2. Override branding & target settings from channel.txt (single source of truth per channel)
+    _apply_kv_file(CHANNEL_FILE, cfg)
 
     if cfg["TODAY_DATE_UTC"] != today_utc:
         print(
@@ -612,8 +658,11 @@ def run_cloud_batch(
 
     prune_sprite_queue_fifo(db_store, max_keep=MAX_CACHED_SPRITES)
 
-    # Separate toggle for YouTube upload vs local-only output
-    should_upload = bool(cfg.get("UPLOAD_TO_YOUTUBE", True)) and not dry_run and not bool(cfg.get("DEBUG_MODE"))
+    should_upload = (
+        bool(cfg.get("UPLOAD_TO_YOUTUBE", True))
+        and not dry_run
+        and not bool(cfg.get("DEBUG_MODE"))
+    )
     is_local_only = not should_upload
 
     studio = StudioOrchestrator()
@@ -660,7 +709,13 @@ def run_cloud_batch(
             msg = f"Daily quota reached ({cfg['UPLOADED_TODAY']}/{daily_target} today)"
             print(f"[cloud:{channel_handle}] {msg}.")
             write_status_to_config(
-                cfg, msg, "Unchanged", db_store, rl_manager, storage_manager, buffer_status
+                cfg,
+                msg,
+                "Unchanged",
+                db_store,
+                rl_manager,
+                storage_manager,
+                buffer_status,
             )
             return
 
@@ -677,7 +732,9 @@ def run_cloud_batch(
     rl_winning_tags: List[str] = rl_status.get("winning_tags", []) or []
 
     if rl_manager.should_auto_train_thursday():
-        print(f"[cloud:{channel_handle}] Thursday detected — running weekly X AI refresh...")
+        print(
+            f"[cloud:{channel_handle}] Thursday detected — running weekly X AI refresh..."
+        )
         cached = studio.sync_bot.sync_now()
         rl_manager.train_now(
             videos=cached.get("videos", []),
@@ -698,25 +755,31 @@ def run_cloud_batch(
     pillars = ["series", "x_ai", "sunnah"]
     random.shuffle(pillars)
 
-    # Start scheduling right after the furthest queued video (no gap, no collision)
     base_schedule_utc = buffer_info["next_start_utc"]
     slots_pool: List[datetime] = []
     for day_offset in range(0, 4):
-        slots_pool.extend(build_daily_slots_ist(base_schedule_utc + timedelta(days=day_offset)))
+        slots_pool.extend(
+            build_daily_slots_ist(base_schedule_utc + timedelta(days=day_offset))
+        )
     now_ist_floor = datetime.now(timezone.utc).astimezone(IST) + timedelta(minutes=30)
     future_slots = [s for s in slots_pool if s > now_ist_floor]
     if not future_slots:
-        future_slots = build_daily_slots_ist(datetime.now(timezone.utc) + timedelta(days=1))
+        future_slots = build_daily_slots_ist(
+            datetime.now(timezone.utc) + timedelta(days=1)
+        )
 
     uploaded_ok = 0
     last_video = "None"
     last_result = "Starting..."
+    last_error = ""
     daily_note = audit_note
 
     try:
         for idx in range(count):
             pillar = pillars[(cfg["SLOT_INDEX_TODAY"] + idx) % len(pillars)]
-            publish_ist = future_slots[idx % len(future_slots)] if mode == "schedule" else None
+            publish_ist = (
+                future_slots[idx % len(future_slots)] if mode == "schedule" else None
+            )
 
             ayah_data, custom_title, is_summary, post_caption, reciter = (
                 _build_pillar_item(pillar, cfg, studio, active_reciters, db_store)
@@ -817,7 +880,9 @@ def run_cloud_batch(
                     publish_ist.strftime("%d/%m %I:%M %p IST") if publish_ist else mode
                 )
                 last_result = f"Uploaded {uploaded_ok}/{count} ({pillar} -> {when_str} | {cfg['UPLOADED_TODAY']}/{daily_target} today)"
-                print(f"[cloud:{channel_handle}] Uploaded OK -> {res.get('url', '')} ({when_str})")
+                print(
+                    f"[cloud:{channel_handle}] Uploaded OK -> {res.get('url', '')} ({when_str})"
+                )
                 try:
                     out_path.unlink()
                 except OSError:
@@ -833,9 +898,8 @@ def run_cloud_batch(
                     daily_note,
                 )
             else:
-                last_result = (
-                    f"Upload error after {uploaded_ok}/{count}: {res.get('error')}"
-                )
+                last_error = str(res.get("error", "Unknown upload error"))
+                last_result = f"Upload error after {uploaded_ok}/{count}: {last_error}"
                 print(f"[cloud:{channel_handle}] {last_result}", file=sys.stderr)
                 write_status_to_config(
                     cfg,
@@ -849,7 +913,10 @@ def run_cloud_batch(
                 )
 
         force_tag = " [FORCED]" if force_run else ""
-        last_result = f"Completed {uploaded_ok}/{count} this run{force_tag} ({cfg['UPLOADED_TODAY']}/{daily_target} today, target +{ahead_days}d buffer)"
+        if last_error and uploaded_ok < count:
+            last_result = f"Completed {uploaded_ok}/{count} this run{force_tag} | ERROR: {last_error[:180]}"
+        else:
+            last_result = f"Completed {uploaded_ok}/{count} this run{force_tag} ({cfg['UPLOADED_TODAY']}/{daily_target} today, target +{ahead_days}d buffer)"
     finally:
         prune_sprite_queue_fifo(db_store, max_keep=MAX_CACHED_SPRITES)
         write_status_to_config(
