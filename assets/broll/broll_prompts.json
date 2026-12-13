@@ -16,5 +16,19 @@
     "prompt": "Warm glowing golden brass lantern bokeh softly floating in a dark serene room, slow motion, vertical 9:16, no text, no people",
     "source": "seed",
     "used": false
+  },
+  {
+    "name": "gentle_rain_window",
+    "prompt": "Cinematic slow motion vertical 9:16 view of soft raindrops gently sliding down a clean glass window, blurred warm bokeh lights of a distant city at dusk, peaceful and serene atmosphere, photorealistic, no people, no text.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-13T09:56:13.131253+00:00"
+  },
+  {
+    "name": "golden_hour_dunes",
+    "prompt": "Cinematic slow motion vertical 9:16 drone shot of serene desert sand dunes rippling softly in the warm, golden light of sunrise, dust motes floating in the peaceful air, hyper-realistic, no people, no text.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-13T09:56:13.131253+00:00"
   }
 ]
