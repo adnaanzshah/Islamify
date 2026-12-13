@@ -82,14 +82,32 @@ jobs:
           printf '%s' "$YT_TOKEN_JSON" > engine/token.json
 
       - name: Run master cloud publisher
+        id: runner
         working-directory: engine
         run: |
+          set -e
           COUNT="${{ inputs.count }}"
           FORCE_FLAG=""
           if [ "${{ inputs.force_run }}" = "true" ]; then
             FORCE_FLAG="--force"
           fi
           .venv/bin/python cloud_runner.py --count "$COUNT" $FORCE_FLAG
+          echo "status=OK" >> "$GITHUB_OUTPUT"
+          echo "summary=${CHANNEL_NAME:-Islamify} (${CHANNEL_HANDLE:-}) completed cycle" >> "$GITHUB_OUTPUT"
+
+      - name: Update unified status_report.json in engine
+        if: always()
+        working-directory: engine
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          STATUS="${{ steps.runner.outputs.status || 'ISSUE' }}"
+          SUMMARY="${{ steps.runner.outputs.summary || 'Cloud publisher encountered an issue' }}"
+          .venv/bin/python -m core.discord_reporter \
+            --section upload \
+            --status "$STATUS" \
+            --summary "$SUMMARY" \
+            --trigger "Islamify Master Cloud Engine (${CHANNEL_HANDLE:-channel})"
 
       - name: Upload rendered videos as Artifact (debug & verification)
         if: always()
