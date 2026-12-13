@@ -1,0 +1,20 @@
+[
+  {
+    "name": "desert_dawn",
+    "prompt": "Serene golden hour sunrise over calm smooth desert sand dunes, slow gentle wind drift, vertical 9:16, peaceful minimal, no text, no people",
+    "source": "seed",
+    "used": false
+  },
+  {
+    "name": "night_stars",
+    "prompt": "Calm deep midnight blue starry night sky over dark dunes, subtle twinkling stars, slow drift, vertical 9:16, serene minimal, no text, no people",
+    "source": "seed",
+    "used": false
+  },
+  {
+    "name": "lantern_bokeh",
+    "prompt": "Warm glowing golden brass lantern bokeh softly floating in a dark serene room, slow motion, vertical 9:16, no text, no people",
+    "source": "seed",
+    "used": false
+  }
+]
