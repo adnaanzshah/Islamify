@@ -11,6 +11,13 @@ on:
         type: boolean
         required: false
         default: false
+    secrets:
+      DISCORD_WEBHOOK_URL:
+        required: false
+      YT_CLIENT_SECRET_JSON:
+        required: true
+      YT_TOKEN_JSON:
+        required: true
 
 jobs:
   publish:
