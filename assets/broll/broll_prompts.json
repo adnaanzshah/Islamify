@@ -30,5 +30,12 @@
     "source": "gemini",
     "used": false,
     "created_utc": "2026-12-13T09:56:13.131253+00:00"
+  },
+  {
+    "name": "golden_hour_waves",
+    "prompt": "Cinematic vertical 9:16 slow motion shot of gentle turquoise ocean waves softly rolling onto pristine white sand, warm golden hour sun reflections on the water surface, serene atmosphere, highly detailed, no people, no text.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-13T10:00:49.551767+00:00"
   }
 ]
