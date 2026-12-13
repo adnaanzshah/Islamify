@@ -37,5 +37,12 @@
     "source": "gemini",
     "used": false,
     "created_utc": "2026-12-13T10:00:49.551767+00:00"
+  },
+  {
+    "name": "ocean_waves_sunset",
+    "prompt": "Cinematic vertical 9:16 slow motion of calm turquoise ocean waves softly washing onto a pristine golden sand beach, serene golden hour sunset reflecting on the water, tranquil atmosphere, no people, 4k",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-13T10:04:18.379300+00:00"
   }
 ]
