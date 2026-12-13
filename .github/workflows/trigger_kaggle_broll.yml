@@ -21,8 +21,8 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install Kaggle CLI
-        run: pip install -q "kaggle>=1.8.0"
+      - name: Install Kaggle CLI and six
+        run: pip install -q "kaggle>=1.8.0" six
 
       - name: Push & Trigger Kaggle GPU Notebook
         id: kaggle_push
