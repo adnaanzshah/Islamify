@@ -1,0 +1,140 @@
+name: Islamify Master Cloud Engine
+
+on:
+  workflow_call:
+    inputs:
+      count:
+        type: number
+        required: false
+        default: -1
+      force_run:
+        type: boolean
+        required: false
+        default: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout calling channel repo (channel.txt, studio.db, studio_config.txt)
+        uses: actions/checkout@v4
+        with:
+          path: channel
+
+      - name: Checkout master engine (adnaanzshah/islamify)
+        uses: actions/checkout@v4
+        with:
+          repository: adnaanzshah/islamify
+          ref: main
+          path: engine
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache Python virtualenv
+        id: cache-venv
+        uses: actions/cache@v4
+        with:
+          path: engine/.venv
+          key: venv-py312-${{ runner.os }}-${{ hashFiles('engine/requirements.txt') }}
+
+      - name: Install Python dependencies
+        if: steps.cache-venv.outputs.cache-hit != 'true'
+        run: |
+          python -m venv engine/.venv
+          engine/.venv/bin/pip install --upgrade pip
+          engine/.venv/bin/pip install -r engine/requirements.txt
+
+      - name: Ensure ffmpeg is installed
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+          fi
+
+      - name: Copy channel state into engine workspace
+        run: |
+          mkdir -p engine/data engine/outputs
+          [ -f channel/channel.txt ] && cp channel/channel.txt engine/channel.txt
+          [ -f channel/studio_config.txt ] && cp channel/studio_config.txt engine/studio_config.txt
+          [ -f channel/data/studio.db ] && cp channel/data/studio.db engine/data/studio.db
+          echo "CHANNEL_NAME=$(grep -E '^CHANNEL_NAME=' engine/channel.txt | cut -d= -f2- | xargs)" >> "$GITHUB_ENV"
+          echo "CHANNEL_HANDLE=$(grep -E '^CHANNEL_HANDLE=' engine/channel.txt | cut -d= -f2- | xargs)" >> "$GITHUB_ENV"
+
+      - name: Restore YouTube OAuth secrets for this channel
+        env:
+          YT_CLIENT_SECRET_JSON: ${{ secrets.YT_CLIENT_SECRET_JSON }}
+          YT_TOKEN_JSON: ${{ secrets.YT_TOKEN_JSON }}
+        run: |
+          printf '%s' "$YT_CLIENT_SECRET_JSON" > engine/client_secret.json
+          printf '%s' "$YT_TOKEN_JSON" > engine/token.json
+
+      - name: Run master cloud publisher
+        working-directory: engine
+        run: |
+          COUNT="${{ inputs.count }}"
+          FORCE_FLAG=""
+          if [ "${{ inputs.force_run }}" = "true" ]; then
+            FORCE_FLAG="--force"
+          fi
+          .venv/bin/python cloud_runner.py --count "$COUNT" $FORCE_FLAG
+
+      - name: Upload rendered videos as Artifact (debug & verification)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-check-${{ github.run_number }}
+          path: |
+            engine/outputs/*.mp4
+            engine/outputs/*.png
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Commit updated channel state back to calling repo
+        if: always()
+        run: |
+          mkdir -p channel/data
+          [ -f engine/studio_config.txt ] && cp engine/studio_config.txt channel/studio_config.txt
+          [ -f engine/data/studio.db ] && cp engine/data/studio.db channel/data/studio.db
+          cd channel
+          git config user.name "islamify-cloud-bot"
+          git config user.email "bot@islamify.local"
+          git add studio_config.txt data/studio.db || true
+          git diff --cached --quiet || (git commit -m "chore: update state after run #${{ github.run_number }}" && git push)
+
+      - name: Send Discord notification with channel name & live stats
+        if: always()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          if [ -z "$DISCORD_WEBHOOK_URL" ]; then
+            echo "DISCORD_WEBHOOK_URL secret not set — skipping notification."
+            exit 0
+          fi
+          export STATUS_ICON="✅"
+          export STATUS_TEXT="SUCCESS"
+          if [ "${{ job.status }}" != "success" ]; then
+            export STATUS_ICON="❌"
+            export STATUS_TEXT="FAILED"
+          fi
+          export BODY=$(awk '/^\[LIVE_STATUS\]/{flag=1;next} flag' engine/studio_config.txt | head -n 20)
+          PAYLOAD=$(python3 - << 'PY'
+          import json, os
+          ch_name = os.environ.get("CHANNEL_NAME", "Islamify")
+          ch_handle = os.environ.get("CHANNEL_HANDLE", "")
+          icon = os.environ.get("STATUS_ICON", "✅")
+          status = os.environ.get("STATUS_TEXT", "SUCCESS")
+          body = os.environ.get("BODY", "")
+          repo = os.environ.get("GITHUB_REPOSITORY", "")
+          run_id = os.environ.get("GITHUB_RUN_ID", "")
+          url = f"https://github.com/{repo}/actions/runs/{run_id}"
+          header = f"{icon} **{ch_name} ({ch_handle}) — {status}**"
+          print(json.dumps({"content": f"{header}\n```ini\n{body}\n```\nRun Log: {url}"}))
+          PY
+          )
+          curl -sS -H "Content-Type: application/json" -d "$PAYLOAD" "$DISCORD_WEBHOOK_URL" >/dev/null

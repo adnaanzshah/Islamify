@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Islamify Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap"
+  />
+  <link rel="stylesheet" href="/static/css/studio.css?v=4.0" />
+</head>
+<body>
+  <canvas id="fireworks-canvas" class="fireworks-canvas"></canvas>
+  <div id="celebration-toast" class="toast hidden"></div>
+
+  <header class="topbar">
+    <div class="brand-group">
+      <div class="brand-mark">IS</div>
+      <div>
+        <div class="brand-title">Islamify Studio</div>
+        <div class="brand-sub">@islamify-ai • Authentic Quran &amp; Sunnah (UTC)</div>
+      </div>
+    </div>
+
+    <div class="search-wrap">
+      <input
+        type="search"
+        id="trie-search"
+        class="search-input"
+        placeholder="Instant Trie search (Ctrl+K)..."
+        autocomplete="off"
+      />
+      <div id="search-results" class="search-dropdown hidden"></div>
+    </div>
+
+    <div class="topbar-metrics">
+      <button type="button" class="pill pill-btn" id="btn-debug-toggle" title="Toggle dry-run Debug Mode (live fetch stays active; nothing saved to DB/RL)">DEBUG: OFF</button>
+      <span class="pill pill-mono" id="yt-quota-pill" title="Daily YouTube Data API v3 Quota (resets midnight PT)">API: -- / 10k</span>
+      <div style="position: relative; display: inline-block;">
+        <button type="button" class="pill pill-mono pill-btn" id="storage-pill" title="Click to inspect 1 GB dynamic storage breakdown">
+          Storage: -- / 1024 MB
+        </button>
+        <div id="storage-dropdown" class="search-dropdown hidden" style="right: 0; left: auto; min-width: 340px; padding: 12px; z-index: 999;">
+          <div style="font-weight: 700; margin-bottom: 8px; display: flex; justify-content: space-between;">
+            <span>Dynamic 1 GB Storage Plan</span>
+            <span id="storage-free-badge" class="badge badge-green">Free: -- MB</span>
+          </div>
+          <div id="storage-dept-list" style="display: flex; flex-direction: column; gap: 6px;"></div>
+        </div>
+      </div>
+      <span class="pill pill-mono" id="utc-clock">--/--/-- --:--:-- UTC</span>
+      <span class="pill pill-blue" id="gpu-badge">RTX 3050 NVENC</span>
+      <button type="button" class="pill pill-btn" id="stat-subs" title="View YouTube channel control">Syncing...</button>
+      <button type="button" class="pill pill-btn" id="stat-views" title="View YouTube channel control">Syncing...</button>
+      <button type="button" class="pill pill-btn" id="stat-videos" title="View YouTube channel control">Syncing...</button>
+    </div>
+  </header>
+
+  <section class="next-up-banner" id="next-up-banner">
+    <div class="next-up-left">
+      <span class="badge badge-red">NEXT UP</span>
+      <span id="next-up-title" class="next-up-title">Checking scheduled queue...</span>
+    </div>
+    <div class="next-up-right">
+      <span id="next-up-time" class="muted mono">--</span>
+      <span id="next-up-countdown" class="countdown-pill">--:--:--</span>
+    </div>
+  </section>
+
+  <nav class="tab-bar" role="tablist">
+    <button type="button" class="tab-btn active" data-tab="batch">Batch Studio</button>
+    <button type="button" class="tab-btn" data-tab="modules">Modules (12)</button>
+    <button type="button" class="tab-btn" data-tab="team">Channel Team</button>
+    <button type="button" class="tab-btn" data-tab="renders">Local Renders</button>
+    <button type="button" class="tab-btn" data-tab="youtube">YouTube Control</button>
+    <button type="button" class="tab-btn" data-tab="assistant">Studio Assistant</button>
+    <button type="button" class="tab-btn" data-tab="logs">Bot Logs</button>
+  </nav>
+
+  <main class="workspace">
+    <!-- TAB 1: BATCH STUDIO -->
+    <section id="tab-batch" class="tab-panel active">
+      <div class="grid-two">
+        <div class="card">
+          <h2 class="card-title">Batch Generator</h2>
+
+          <div id="rl-status-card" class="status-tracker" style="margin-top: 0; margin-bottom: 14px;">
+            <div class="status-tracker-row" style="justify-content: space-between;">
+              <span class="badge badge-blue" id="rl-train-badge">X AI: IDLE (0%)</span>
+              <button type="button" id="btn-train-now" class="btn btn-sm btn-outline">Train Now (Last 7d + Web)</button>
+            </div>
+            <div style="width: 100%; height: 6px; background: rgba(255,255,255,0.12); border-radius: 4px; overflow: hidden; margin: 6px 0;">
+              <div id="rl-progress-bar" style="width: 0%; height: 100%; background: #0a84ff; transition: width 0.3s ease;"></div>
+            </div>
+            <div class="muted mono" id="rl-current-job">Job: Standing by</div>
+            <div class="muted mono" id="rl-train-note">Cycle: Collect Thu→Wed • Train Thu • Apply Fri→Thu</div>
+            <div class="muted" id="rl-rec-do"></div>
+            <div class="muted" id="rl-rec-avoid" style="color: var(--red);"></div>
+          </div>
+
+          <div class="field">
+            <label>Generation Mode</label>
+            <div class="segmented" id="generation-mode-toggle">
+              <button type="button" class="seg-btn active" data-gen-mode="auto">Auto (X AI Picks)</button>
+              <button type="button" class="seg-btn" data-gen-mode="manual">Manual (Verse Pick)</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Content Type</label>
+            <div class="segmented" id="content-type-toggle">
+              <button type="button" class="seg-btn active" data-type="short">Short 9:16</button>
+              <button type="button" class="seg-btn" data-type="video">Video 16:9</button>
+              <button type="button" class="seg-btn" data-type="post">Post Card</button>
+            </div>
+          </div>
+
+          <div class="row-3" id="wrap-manual-verse">
+            <div class="field">
+              <label for="input-surah">Surah (1–114)</label>
+              <select id="input-surah"></select>
+            </div>
+            <div class="field">
+              <label for="input-start-ayah">Start Ayah</label>
+              <input type="number" id="input-start-ayah" min="1" value="1" />
+            </div>
+            <div class="field">
+              <label for="input-count">How Many (1–50)</label>
+              <input type="number" id="input-count" min="1" max="50" value="1" />
+            </div>
+          </div>
+          <div class="hint" id="range-hint">Auto mode: X AI picks a trending Quran topic, pattern, and winning tags.</div>
+
+          <div class="row-3">
+            <div class="field" id="wrap-duration">
+              <label for="input-duration">Target Duration (sec, min 10)</label>
+              <input type="number" id="input-duration" min="10" value="15" />
+            </div>
+            <div class="field">
+              <label for="input-width">Width (px)</label>
+              <input type="number" id="input-width" min="360" step="2" value="1080" />
+            </div>
+            <div class="field">
+              <label for="input-height">Height (px)</label>
+              <input type="number" id="input-height" min="360" step="2" value="1920" />
+            </div>
+          </div>
+
+          <div class="toggle-row" id="wrap-strict-duration">
+            <label class="switch-label" for="input-strict-duration">
+              <input type="checkbox" id="input-strict-duration" checked />
+              <span>Strict duration lock (fit or pad to exact target seconds)</span>
+            </label>
+          </div>
+
+          <div class="row-2">
+            <div class="field" id="wrap-reciter">
+              <label for="input-reciter">Arabic Reciter (Authentic Audio)</label>
+              <select id="input-reciter"></select>
+            </div>
+            <div class="field" id="wrap-voice">
+              <label for="input-voice">English Voiceover (edge-tts)</label>
+              <select id="input-voice"></select>
+            </div>
+          </div>
+
+          <div class="toggle-row" id="wrap-auto-upload">
+            <label class="switch-label" for="input-auto-upload">
+              <input type="checkbox" id="input-auto-upload" />
+              <span>Auto-Upload to YouTube after render</span>
+            </label>
+          </div>
+
+          <div class="row-2">
+            <div class="field" id="wrap-upload-mode">
+              <label for="input-upload-mode">Upload Mode (Auto &amp; Manual)</label>
+              <select id="input-upload-mode">
+                <option value="schedule">Schedule w/ Gap (UTC)</option>
+                <option value="unlisted">Upload All Unlisted</option>
+                <option value="public">Publish All Now</option>
+              </select>
+            </div>
+            <div class="field" id="wrap-gap">
+              <label for="input-gap">Gap Between Uploads (min)</label>
+              <input type="number" id="input-gap" min="0" value="60" />
+            </div>
+          </div>
+
+          <div class="field" id="wrap-start-utc">
+            <label for="input-start-utc">Exact Start Date &amp; Time (UTC)</label>
+            <input type="datetime-local" id="input-start-utc" />
+          </div>
+
+          <div class="field" id="custom-title-wrap">
+            <label for="input-custom-title">Custom Title Override (single item)</label>
+            <input type="text" id="input-custom-title" placeholder="Auto #islamify-ai signature will be applied..." />
+          </div>
+
+          <div class="action-row">
+            <button type="button" id="btn-start-batch" class="btn btn-blue btn-lg">Start Batch Render</button>
+          </div>
+
+          <div id="op-status-panel" class="status-tracker">
+            <div class="status-tracker-row">
+              <span class="badge badge-blue" id="op-render-badge">RENDER: IDLE</span>
+              <span id="op-render-text" class="muted mono">Standing by</span>
+            </div>
+            <div class="status-tracker-row">
+              <span class="badge badge-green" id="op-upload-badge">UPLOAD: IDLE</span>
+              <span id="op-upload-text" class="muted mono">Standing by</span>
+            </div>
+            <div class="status-tracker-row">
+              <span class="badge badge-blue" id="op-seo-badge">MODULES: 12 ACTIVE</span>
+              <span id="op-seo-text" class="muted mono">RL-TitleBandit, VidIQ-SEO &amp; #islamify-ai active</span>
+            </div>
+          </div>
+
+          <div id="batch-feedback" class="feedback-line"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header-row">
+            <h2 class="card-title">Live Preview &amp; Auto-SEO</h2>
+            <span class="badge badge-blue" id="inline-seo-badge">SEO --/100</span>
+          </div>
+
+          <div class="preview-stage" id="preview-stage">
+            <div class="preview-empty">Rendered video or post card will appear here.</div>
+          </div>
+
+          <div class="field">
+            <label for="meta-title">Editable Title (#islamify-ai auto-enforced)</label>
+            <input type="text" id="meta-title" placeholder="Video title..." />
+          </div>
+          <div class="field">
+            <label for="meta-desc">Editable Description</label>
+            <textarea id="meta-desc" rows="5" placeholder="Video description..."></textarea>
+          </div>
+          <div class="field">
+            <label for="meta-tags">Tags (comma-separated)</label>
+            <input type="text" id="meta-tags" placeholder="Shorts, Quran, Islamify, islamify-ai..." />
+          </div>
+
+          <div id="inline-seo-notes" class="notes-list"></div>
+
+          <div class="action-row" style="margin-top: 12px;">
+            <button type="button" id="btn-upload-preview" class="btn btn-primary btn-lg">Upload Current Preview</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: INTEGRATED MODULES (12) -->
+    <section id="tab-modules" class="tab-panel">
+      <div class="card">
+        <div class="card-header-row">
+          <h2 class="card-title">Integrated Studio Modules (Live Status)</h2>
+          <button type="button" id="btn-test-fireworks" class="btn btn-sm btn-outline">Test Fireworks</button>
+        </div>
+        <div id="modules-grid" class="team-grid"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: CHANNEL TEAM -->
+    <section id="tab-team" class="tab-panel">
+      <div class="card">
+        <h2 class="card-title">Autonomous Channel Team (6 Bots)</h2>
+        <div id="team-grid" class="team-grid"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: LOCAL RENDERS -->
+    <section id="tab-renders" class="tab-panel">
+      <div class="card">
+        <div class="card-header-row">
+          <h2 class="card-title">Local Renders (outputs/)</h2>
+          <button type="button" id="btn-delete-all-renders" class="btn btn-danger btn-sm">Delete All</button>
+        </div>
+        <div id="renders-grid" class="media-grid"></div>
+      </div>
+    </section>
+
+    <!-- TAB 5: YOUTUBE CONTROL -->
+    <section id="tab-youtube" class="tab-panel">
+      <div class="card">
+        <div class="card-header-row">
+          <h2 class="card-title">YouTube Control (Scheduled &amp; Live)</h2>
+          <span class="muted mono" id="last-sync-label">Auto-sync: --</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Title</th>
+                <th>Status</th>
+                <th>Publish / Published (UTC)</th>
+                <th>Views</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="youtube-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 6: STUDIO ASSISTANT (READ-ONLY DUCK.AI) -->
+    <section id="tab-assistant" class="tab-panel">
+      <div class="card">
+        <h2 class="card-title">Studio Assistant (Live Telemetry &amp; Duck.ai)</h2>
+        <div class="field">
+          <label for="assistant-input">Enter = Ask • Ctrl+Enter = New line</label>
+          <textarea
+            id="assistant-input"
+            rows="3"
+            placeholder="Ask about sprites, scheduled videos, X AI training status, DB cap, or project files..."
+          ></textarea>
+        </div>
+        <div class="action-row">
+          <button type="button" id="btn-ask-assistant" class="btn btn-blue">Ask Assistant</button>
+          <button type="button" id="btn-restore-golden" class="btn btn-outline">Restore Golden RL Model</button>
+        </div>
+        <div id="assistant-reply" class="note-item" style="margin-top: 12px; white-space: pre-wrap;">Ready to answer live questions about Islamify Studio.</div>
+      </div>
+    </section>
+
+    <!-- TAB 7: BOT LOGS -->
+    <section id="tab-logs" class="tab-panel">
+      <div class="card">
+        <h2 class="card-title">Live Bot &amp; Module Logs</h2>
+        <div id="logs-feed" class="logs-feed"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/js/studio.js?v=4.5"></script>
+</body>
+</html>
