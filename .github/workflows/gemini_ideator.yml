@@ -64,7 +64,7 @@ jobs:
             echo "No new changes to commit."
           fi
 
-      - name: Notify Discord with Before / New / Total Summary
+      - name: Notify Discord with Before / New / Total / Quota Summary
         if: always()
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
@@ -72,6 +72,7 @@ jobs:
           python -c "
           import json, os, urllib.request
           from pathlib import Path
+          from core.quota_tracker import QuotaTracker
 
           url = os.environ.get('DISCORD_WEBHOOK_URL', '').strip()
           if not url:
@@ -106,10 +107,11 @@ jobs:
               try:
                   gem_res = json.loads(Path('/tmp/gemini_out.json').read_text(encoding='utf-8'))
               except Exception:
-                  gem_res = {'raw': Path('/tmp/gemini_out.json').read_text(encoding='utf-8')[:300]}
+                  gem_res = {'reason': Path('/tmp/gemini_out.json').read_text(encoding='utf-8')[:300]}
 
+          status_label = 'OK' if gem_res.get('ok') else 'TEMPORARY SKIP'
           lines = ['**Gemini Ideas & B-Roll Prompt Refresh**']
-          lines.append(f'Status: \`{\"OK\" if gem_res.get(\"ok\") else \"ISSUE\"}\` | Prev: **{len(prev_ideas)}** ideas, **{len(prev_prompts)}** prompts -> Now: **{len(curr_ideas)}** ideas, **{len(curr_prompts)}** prompts')
+          lines.append(f'Status: \`{status_label}\` | Prev: **{len(prev_ideas)}** ideas, **{len(prev_prompts)}** prompts -> Now: **{len(curr_ideas)}** ideas, **{len(curr_prompts)}** prompts')
 
           if new_ideas:
               lines.append('\n**New Video Ideas Added:**')
@@ -127,12 +129,14 @@ jobs:
 
           pending = [p.get('name', '') for p in curr_prompts if not p.get('used')]
           if pending:
-              lines.append(f'\n**Queued for Kaggle ({len(pending)} unused):** ' + ', '.join(f'\`{n}\`' for n in pending[:10]))
+              lines.append(f'\n**Buffer Ready for Kaggle ({len(pending)} unused):** ' + ', '.join(f'\`{n}\`' for n in pending[:10]))
 
-          if gem_res.get('quota_summary'):
-              lines.append(f'\n**Quotas:** \`{gem_res[\"quota_summary\"]}\`')
-          elif gem_res.get('reason'):
+          if gem_res.get('reason'):
               lines.append(f'\n**Note:** {gem_res[\"reason\"]}')
+
+          # Always print the 5-service quota summary
+          quota_line = gem_res.get('quota_summary') or QuotaTracker().get_report()['summary_line']
+          lines.append(f'\n**Quotas:** \`{quota_line}\`')
 
           msg = '\n'.join(lines)[:1950]
           req = urllib.request.Request(
