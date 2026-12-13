@@ -122,11 +122,16 @@ jobs:
         run: |
           STATUS="${{ steps.runner.outputs.status || 'ISSUE' }}"
           SUMMARY="${{ steps.runner.outputs.summary || 'Cloud publisher encountered an issue' }}"
+          UPLOAD_JSON_ARG=""
+          if [ -f "data/last_upload.json" ]; then
+            UPLOAD_JSON_ARG="--upload-json data/last_upload.json"
+          fi
           .venv/bin/python -m core.discord_reporter \
             --section upload \
             --status "$STATUS" \
             --summary "$SUMMARY" \
-            --trigger "Islamify Master Cloud Engine (${CHANNEL_HANDLE:-channel})"
+            --trigger "Islamify Master Cloud Engine (${CHANNEL_HANDLE:-channel})" \
+            $UPLOAD_JSON_ARG
 
       - name: Upload rendered videos as Artifact (debug & verification)
         if: always()

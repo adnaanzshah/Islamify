@@ -1,5 +1,5 @@
 {
-  "last_updated_utc": "2026-12-13 12:06 UTC",
+  "last_updated_utc": "2026-12-13 12:17 UTC",
   "sections": {
     "gemini": {
       "status": "OK",
@@ -12,6 +12,12 @@
       "summary": "Pushed kaggle_worker to Kaggle GPU",
       "note": "",
       "updated_utc": "2026-12-13 12:06 UTC"
+    },
+    "upload": {
+      "status": "OK",
+      "summary": "SCHEDULED for Monday, 14 Dec 2026 at 6:30 PM IST \u2014 \"Meaning of 107:5 | Surah Al-Ma'un\" (Scheduled via test)",
+      "note": "",
+      "updated_utc": "2026-12-13 12:17 UTC"
     }
   },
   "buffer": {
@@ -31,5 +37,12 @@
     "summary_line": "YouTube API=0.0% (0/10000) | GitHub Actions=0.0% (0.0/2000) | Kaggle GPU=1.0% (17.9/1800) | Discord=0.0% (0/500) | Gemini API=25.0% (5/20)",
     "emergency": false,
     "alert_line": "OK (all under 75% soft cap)"
+  },
+  "last_upload": {
+    "timing_ist": "SCHEDULED for Monday, 14 Dec 2026 at 6:30 PM IST \u2014 \"Meaning of 107:5 | Surah Al-Ma'un\"",
+    "title": "Meaning of 107:5 | Surah Al-Ma'un",
+    "publish_at_raw": "2026-12-14T18:30:00+05:30",
+    "url": "",
+    "updated_utc": "2026-12-13 12:17 UTC"
   }
 }
