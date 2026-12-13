@@ -15,17 +15,16 @@ BROLL_DIR.mkdir(parents=True, exist_ok=True)
 
 SOFT_CAP_PCT = 75.0
 
-# Conservative free-tier ceilings
 DEFAULTS = {
-    "youtube_units_daily_max": 10000,  # YouTube Data API v3 default daily quota
-    "github_minutes_monthly_max": 2000,  # GitHub Actions Free (private repos; public is free/unlimited)
+    "youtube_units_daily_max": 10000,   # YouTube Data API v3 default daily quota
+    "github_minutes_monthly_max": 2000, # GitHub Actions Free (private repos; public is unlimited)
     "kaggle_minutes_weekly_max": 1800,  # 30 hrs/week
-    "discord_requests_daily_max": 500,  # Safe self-imposed cap to stay well below rate limits
+    "discord_requests_daily_max": 500,  # Safe self-imposed daily cap
+    "gemini_requests_daily_max": 20,    # Conservative free-tier daily cap (workflow uses 2/day)
 }
 
 
 def _next_youtube_reset_utc(now: datetime) -> datetime:
-    # YouTube Data API resets daily at midnight Pacific Time (~08:00 UTC in standard time)
     reset = now.replace(hour=8, minute=0, second=0, microsecond=0)
     if reset <= now:
         reset += timedelta(days=1)
@@ -33,30 +32,20 @@ def _next_youtube_reset_utc(now: datetime) -> datetime:
 
 
 def _next_github_reset_utc(now: datetime) -> datetime:
-    # Monthly reset on the 1st at 00:00 UTC
     if now.month == 12:
-        return now.replace(
-            year=now.year + 1, month=1, day=1, hour=0, minute=0, second=0, microsecond=0
-        )
-    return now.replace(
-        month=now.month + 1, day=1, hour=0, minute=0, second=0, microsecond=0
-    )
+        return now.replace(year=now.year + 1, month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
+    return now.replace(month=now.month + 1, day=1, hour=0, minute=0, second=0, microsecond=0)
 
 
 def _next_kaggle_reset_utc(now: datetime) -> datetime:
-    # Kaggle weekly reset: Saturday 00:00 UTC (05:30 IST)
     days_ahead = (5 - now.weekday()) % 7
-    reset = (now + timedelta(days=days_ahead)).replace(
-        hour=0, minute=0, second=0, microsecond=0
-    )
+    reset = (now + timedelta(days=days_ahead)).replace(hour=0, minute=0, second=0, microsecond=0)
     if reset <= now:
         reset += timedelta(days=7)
     return reset
 
 
-def _estimate_exhaustion_str(
-    used: float, limit: float, period_start: datetime, now: datetime
-) -> str:
+def _estimate_exhaustion_str(used: float, limit: float, period_start: datetime, now: datetime) -> str:
     if used <= 0:
         return "N/A (0 used)"
     elapsed_days = max(0.05, (now - period_start).total_seconds() / 86400.0)
@@ -79,7 +68,7 @@ def _load_json(path: Path, fallback: Dict[str, Any]) -> Dict[str, Any]:
 
 
 class QuotaTracker:
-    """Tracks YouTube, GitHub Actions, Kaggle GPU, and Discord usage against a 75% soft cap."""
+    """Tracks YouTube, GitHub Actions, Kaggle GPU, Discord, and Gemini usage against a 75% soft cap."""
 
     def __init__(self) -> None:
         self.now = datetime.now(timezone.utc)
@@ -97,6 +86,8 @@ class QuotaTracker:
                 "gh_minutes_used": 0.0,
                 "discord_date": today,
                 "discord_requests_used": 0,
+                "gemini_date": today,
+                "gemini_requests_used": 0,
                 "last_updated_utc": self.now.isoformat(),
             },
         )
@@ -109,6 +100,9 @@ class QuotaTracker:
         if state.get("discord_date") != today:
             state["discord_date"] = today
             state["discord_requests_used"] = 0
+        if state.get("gemini_date") != today:
+            state["gemini_date"] = today
+            state["gemini_requests_used"] = 0
         return state
 
     def save(self) -> None:
@@ -116,9 +110,7 @@ class QuotaTracker:
         QUOTA_STATE_FILE.write_text(json.dumps(self.state, indent=2), encoding="utf-8")
 
     def add_youtube_units(self, units: int) -> None:
-        self.state["yt_units_used"] = int(self.state.get("yt_units_used", 0)) + max(
-            0, int(units)
-        )
+        self.state["yt_units_used"] = int(self.state.get("yt_units_used", 0)) + max(0, int(units))
         self.save()
 
     def add_github_minutes(self, minutes: float) -> None:
@@ -128,16 +120,23 @@ class QuotaTracker:
         self.save()
 
     def add_discord_requests(self, count: int = 1) -> None:
-        self.state["discord_requests_used"] = int(
-            self.state.get("discord_requests_used", 0)
-        ) + max(0, int(count))
+        self.state["discord_requests_used"] = int(self.state.get("discord_requests_used", 0)) + max(0, int(count))
         self.save()
+
+    def add_gemini_requests(self, count: int = 1) -> None:
+        self.state["gemini_requests_used"] = int(self.state.get("gemini_requests_used", 0)) + max(0, int(count))
+        self.save()
+
+    def can_call_gemini(self) -> bool:
+        used = int(self.state.get("gemini_requests_used", 0))
+        limit = DEFAULTS["gemini_requests_daily_max"]
+        return (used / limit) * 100.0 < SOFT_CAP_PCT
 
     def _read_kaggle_quota(self) -> Dict[str, Any]:
         default_k = {
-            "week_start_utc": (self.now - timedelta(days=(self.now.weekday() - 5) % 7))
-            .replace(hour=0, minute=0, second=0, microsecond=0)
-            .isoformat(),
+            "week_start_utc": (self.now - timedelta(days=(self.now.weekday() - 5) % 7)).replace(
+                hour=0, minute=0, second=0, microsecond=0
+            ).isoformat(),
             "gpu_minutes_used": 0.0,
             "gpu_minutes_limit": DEFAULTS["kaggle_minutes_weekly_max"],
             "clips_generated_week": 0,
@@ -164,16 +163,17 @@ class QuotaTracker:
         dc_pct = round((dc_used / dc_max) * 100.0, 1)
         dc_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
 
+        gm_used = int(self.state.get("gemini_requests_used", 0))
+        gm_max = DEFAULTS["gemini_requests_daily_max"]
+        gm_pct = round((gm_used / gm_max) * 100.0, 1)
+        gm_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+
         kg = self._read_kaggle_quota()
         kg_used = float(kg.get("gpu_minutes_used", 0.0))
-        kg_max = float(
-            kg.get("gpu_minutes_limit", DEFAULTS["kaggle_minutes_weekly_max"])
-        )
+        kg_max = float(kg.get("gpu_minutes_limit", DEFAULTS["kaggle_minutes_weekly_max"]))
         kg_pct = round((kg_used / kg_max) * 100.0, 1) if kg_max > 0 else 0.0
         try:
-            kg_start = datetime.fromisoformat(
-                str(kg.get("week_start_utc", "")).replace("Z", "+00:00")
-            )
+            kg_start = datetime.fromisoformat(str(kg.get("week_start_utc", "")).replace("Z", "+00:00"))
         except Exception:
             kg_start = now - timedelta(days=1)
 
@@ -214,6 +214,15 @@ class QuotaTracker:
                 "reset": (dc_start + timedelta(days=1)).strftime("%Y-%m-%d %H:%M UTC"),
                 "eta": _estimate_exhaustion_str(dc_used, dc_max, dc_start, now),
             },
+            {
+                "name": "Gemini API",
+                "used": gm_used,
+                "max": gm_max,
+                "unit": "req",
+                "pct": gm_pct,
+                "reset": (gm_start + timedelta(days=1)).strftime("%Y-%m-%d %H:%M UTC"),
+                "eta": _estimate_exhaustion_str(gm_used, gm_max, gm_start, now),
+            },
         ]
 
         alerts: List[str] = []
@@ -232,7 +241,5 @@ class QuotaTracker:
             "emergency": len(alerts) > 0,
             "alerts": alerts,
             "summary_line": summary_line,
-            "alert_line": " ;; ".join(alerts)
-            if alerts
-            else "OK (all under 75% soft cap)",
+            "alert_line": " ;; ".join(alerts) if alerts else "OK (all under 75% soft cap)",
         }
