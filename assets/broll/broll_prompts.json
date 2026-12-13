@@ -58,5 +58,19 @@
     "source": "gemini",
     "used": false,
     "created_utc": "2026-12-13T10:11:18.831851+00:00"
+  },
+  {
+    "name": "ancient_mosque_arches",
+    "prompt": "Cinematic vertical 9:16 slow motion of sunlight filtering through magnificent geometric stone arches in an ancient courtyard, serene dust motes floating gently in the calm air, hyper-realistic, peaceful atmosphere, no people, no faces, no text.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-13T10:17:17.658303+00:00"
+  },
+  {
+    "name": "misty_olive_grove",
+    "prompt": "Cinematic vertical 9:16 slow motion of a tranquil, ancient olive grove bathed in soft morning mist, gentle sunlight piercing through gnarled branches, dew-kissed leaves, serene and meditative ambiance, no people, no faces, no text.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-13T10:17:17.658303+00:00"
   }
 ]

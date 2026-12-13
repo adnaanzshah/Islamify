@@ -1,0 +1,29 @@
+{
+  "last_updated_utc": "2026-12-13 10:17 UTC",
+  "sections": {
+    "gemini": {
+      "status": "OK",
+      "summary": "+2 ideas, +2 B-roll prompts",
+      "note": "",
+      "updated_utc": "2026-12-13 10:17 UTC"
+    }
+  },
+  "buffer": {
+    "ideas_total": 8,
+    "prompts_total": 11,
+    "prompts_unused": 11,
+    "next_queued": [
+      "desert_dawn",
+      "night_stars",
+      "lantern_bokeh",
+      "gentle_rain_window",
+      "golden_hour_dunes",
+      "golden_hour_waves"
+    ]
+  },
+  "quotas": {
+    "summary_line": "YouTube API=0.0% (0/10000) | GitHub Actions=0.0% (0.0/2000) | Kaggle GPU=1.0% (17.9/1800) | Discord=0.0% (0/500) | Gemini API=20.0% (4/20)",
+    "emergency": false,
+    "alert_line": "OK (all under 75% soft cap)"
+  }
+}
