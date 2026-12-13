@@ -1,162 +1,238 @@
-from datetime import datetime, timezone
+import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-import sqlite3
-import threading
-from typing import Any, Dict
-from zoneinfo import ZoneInfo
+from typing import Any, Dict, List
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DB_PATH = BASE_DIR / "data" / "studio.db"
-DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+DATA_DIR = BASE_DIR / "data"
+BROLL_DIR = BASE_DIR / "assets" / "broll"
 
-PT_TZ = ZoneInfo("America/Los_Angeles")
-DAILY_LIMIT = 10000
+QUOTA_STATE_FILE = DATA_DIR / "quota_state.json"
+KAGGLE_QUOTA_FILE = BROLL_DIR / "kaggle_quota.json"
+
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+BROLL_DIR.mkdir(parents=True, exist_ok=True)
+
+SOFT_CAP_PCT = 75.0
+
+# Conservative free-tier ceilings
+DEFAULTS = {
+    "youtube_units_daily_max": 10000,  # YouTube Data API v3 default daily quota
+    "github_minutes_monthly_max": 2000,  # GitHub Actions Free (private repos; public is free/unlimited)
+    "kaggle_minutes_weekly_max": 1800,  # 30 hrs/week
+    "discord_requests_daily_max": 500,  # Safe self-imposed cap to stay well below rate limits
+}
 
 
-class YouTubeQuotaTracker:
-    """Tracks daily YouTube Data API v3 quota inside SQLite (data/studio.db), resetting at 00:00 PT."""
+def _next_youtube_reset_utc(now: datetime) -> datetime:
+    # YouTube Data API resets daily at midnight Pacific Time (~08:00 UTC in standard time)
+    reset = now.replace(hour=8, minute=0, second=0, microsecond=0)
+    if reset <= now:
+        reset += timedelta(days=1)
+    return reset
 
-    COSTS = {
-        "list": 1,
-        "read": 1,
-        "update": 50,
-        "delete": 50,
-        "search": 100,
-        "upload": 1600,
-    }
+
+def _next_github_reset_utc(now: datetime) -> datetime:
+    # Monthly reset on the 1st at 00:00 UTC
+    if now.month == 12:
+        return now.replace(
+            year=now.year + 1, month=1, day=1, hour=0, minute=0, second=0, microsecond=0
+        )
+    return now.replace(
+        month=now.month + 1, day=1, hour=0, minute=0, second=0, microsecond=0
+    )
+
+
+def _next_kaggle_reset_utc(now: datetime) -> datetime:
+    # Kaggle weekly reset: Saturday 00:00 UTC (05:30 IST)
+    days_ahead = (5 - now.weekday()) % 7
+    reset = (now + timedelta(days=days_ahead)).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    if reset <= now:
+        reset += timedelta(days=7)
+    return reset
+
+
+def _estimate_exhaustion_str(
+    used: float, limit: float, period_start: datetime, now: datetime
+) -> str:
+    if used <= 0:
+        return "N/A (0 used)"
+    elapsed_days = max(0.05, (now - period_start).total_seconds() / 86400.0)
+    rate_per_day = used / elapsed_days
+    remaining = max(0.0, limit - used)
+    if remaining <= 0:
+        return now.strftime("%Y-%m-%d %H:%M UTC (EXHAUSTED)")
+    days_left = remaining / rate_per_day
+    eta = now + timedelta(days=days_left)
+    return eta.strftime("%Y-%m-%d %H:%M UTC")
+
+
+def _load_json(path: Path, fallback: Dict[str, Any]) -> Dict[str, Any]:
+    if not path.exists():
+        return dict(fallback)
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return dict(fallback)
+
+
+class QuotaTracker:
+    """Tracks YouTube, GitHub Actions, Kaggle GPU, and Discord usage against a 75% soft cap."""
 
     def __init__(self) -> None:
-        self._lock = threading.RLock()
-        self._init_table()
-        self._state = self._load()
-        self._check_reset()
+        self.now = datetime.now(timezone.utc)
+        self.state = self._load_and_roll_periods()
 
-    @staticmethod
-    def _today_pt() -> str:
-        return datetime.now(PT_TZ).strftime("%Y-%m-%d")
+    def _load_and_roll_periods(self) -> Dict[str, Any]:
+        today = self.now.strftime("%Y-%m-%d")
+        month = self.now.strftime("%Y-%m")
+        state = _load_json(
+            QUOTA_STATE_FILE,
+            {
+                "yt_date": today,
+                "yt_units_used": 0,
+                "gh_month": month,
+                "gh_minutes_used": 0.0,
+                "discord_date": today,
+                "discord_requests_used": 0,
+                "last_updated_utc": self.now.isoformat(),
+            },
+        )
+        if state.get("yt_date") != today:
+            state["yt_date"] = today
+            state["yt_units_used"] = 0
+        if state.get("gh_month") != month:
+            state["gh_month"] = month
+            state["gh_minutes_used"] = 0.0
+        if state.get("discord_date") != today:
+            state["discord_date"] = today
+            state["discord_requests_used"] = 0
+        return state
 
-    def _connect(self) -> sqlite3.Connection:
-        return sqlite3.connect(str(DB_PATH), timeout=5.0)
+    def save(self) -> None:
+        self.state["last_updated_utc"] = datetime.now(timezone.utc).isoformat()
+        QUOTA_STATE_FILE.write_text(json.dumps(self.state, indent=2), encoding="utf-8")
 
-    def _init_table(self) -> None:
-        with self._lock:
-            conn = self._connect()
-            try:
-                conn.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS yt_quota (
-                        id INTEGER PRIMARY KEY CHECK (id = 1),
-                        date_pt TEXT NOT NULL,
-                        used INTEGER NOT NULL DEFAULT 0,
-                        daily_limit INTEGER NOT NULL DEFAULT 10000,
-                        calls INTEGER NOT NULL DEFAULT 0,
-                        last_action TEXT,
-                        updated_utc TEXT NOT NULL
-                    )
-                    """
-                )
-                conn.commit()
-            finally:
-                conn.close()
+    def add_youtube_units(self, units: int) -> None:
+        self.state["yt_units_used"] = int(self.state.get("yt_units_used", 0)) + max(
+            0, int(units)
+        )
+        self.save()
 
-    def _load(self) -> Dict[str, Any]:
-        with self._lock:
-            conn = self._connect()
-            try:
-                row = conn.execute(
-                    "SELECT date_pt, used, daily_limit, calls, last_action, updated_utc FROM yt_quota WHERE id = 1"
-                ).fetchone()
-            finally:
-                conn.close()
-        if row:
-            return {
-                "date_pt": row[0],
-                "used": int(row[1]),
-                "limit": int(row[2]),
-                "calls": int(row[3]),
-                "last_action": row[4] or "None",
-                "updated_utc": row[5],
-            }
-        fresh = {
-            "date_pt": self._today_pt(),
-            "used": 0,
-            "limit": DAILY_LIMIT,
-            "calls": 0,
-            "last_action": "Initialized",
-            "updated_utc": datetime.now(timezone.utc).strftime("%d/%m/%y %H:%M:%S UTC"),
+    def add_github_minutes(self, minutes: float) -> None:
+        self.state["gh_minutes_used"] = round(
+            float(self.state.get("gh_minutes_used", 0.0)) + max(0.0, float(minutes)), 2
+        )
+        self.save()
+
+    def add_discord_requests(self, count: int = 1) -> None:
+        self.state["discord_requests_used"] = int(
+            self.state.get("discord_requests_used", 0)
+        ) + max(0, int(count))
+        self.save()
+
+    def _read_kaggle_quota(self) -> Dict[str, Any]:
+        default_k = {
+            "week_start_utc": (self.now - timedelta(days=(self.now.weekday() - 5) % 7))
+            .replace(hour=0, minute=0, second=0, microsecond=0)
+            .isoformat(),
+            "gpu_minutes_used": 0.0,
+            "gpu_minutes_limit": DEFAULTS["kaggle_minutes_weekly_max"],
+            "clips_generated_week": 0,
+            "last_run_utc": "Never",
         }
-        self._save(fresh)
-        return fresh
+        return _load_json(KAGGLE_QUOTA_FILE, default_k)
 
-    def _save(self, state: Dict[str, Any]) -> None:
-        with self._lock:
-            conn = self._connect()
-            try:
-                conn.execute(
-                    """
-                    INSERT INTO yt_quota (id, date_pt, used, daily_limit, calls, last_action, updated_utc)
-                    VALUES (1, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(id) DO UPDATE SET
-                        date_pt = excluded.date_pt,
-                        used = excluded.used,
-                        daily_limit = excluded.daily_limit,
-                        calls = excluded.calls,
-                        last_action = excluded.last_action,
-                        updated_utc = excluded.updated_utc
-                    """,
-                    (
-                        state["date_pt"],
-                        int(state["used"]),
-                        int(state["limit"]),
-                        int(state["calls"]),
-                        state["last_action"],
-                        state["updated_utc"],
-                    ),
-                )
-                conn.commit()
-            finally:
-                conn.close()
+    def get_report(self) -> Dict[str, Any]:
+        now = datetime.now(timezone.utc)
+        yt_used = int(self.state.get("yt_units_used", 0))
+        yt_max = DEFAULTS["youtube_units_daily_max"]
+        yt_pct = round((yt_used / yt_max) * 100.0, 1)
+        yt_start = now.replace(hour=8, minute=0, second=0, microsecond=0)
+        if yt_start > now:
+            yt_start -= timedelta(days=1)
 
-    def _check_reset(self) -> None:
-        today = self._today_pt()
-        if self._state.get("date_pt") != today:
-            self._state = {
-                "date_pt": today,
-                "used": 0,
-                "limit": DAILY_LIMIT,
-                "calls": 0,
-                "last_action": "Daily reset (00:00 PT)",
-                "updated_utc": datetime.now(timezone.utc).strftime(
-                    "%d/%m/%y %H:%M:%S UTC"
-                ),
-            }
-            self._save(self._state)
+        gh_used = float(self.state.get("gh_minutes_used", 0.0))
+        gh_max = DEFAULTS["github_minutes_monthly_max"]
+        gh_pct = round((gh_used / gh_max) * 100.0, 1)
+        gh_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
-    def consume(self, action: str, custom_cost: int = 0) -> Dict[str, Any]:
-        cost = custom_cost if custom_cost > 0 else self.COSTS.get(action, 1)
-        with self._lock:
-            self._check_reset()
-            self._state["used"] = int(self._state.get("used", 0)) + cost
-            self._state["calls"] = int(self._state.get("calls", 0)) + 1
-            self._state["last_action"] = f"{action} (+{cost})"
-            self._state["updated_utc"] = datetime.now(timezone.utc).strftime(
-                "%d/%m/%y %H:%M:%S UTC"
+        dc_used = int(self.state.get("discord_requests_used", 0))
+        dc_max = DEFAULTS["discord_requests_daily_max"]
+        dc_pct = round((dc_used / dc_max) * 100.0, 1)
+        dc_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+
+        kg = self._read_kaggle_quota()
+        kg_used = float(kg.get("gpu_minutes_used", 0.0))
+        kg_max = float(
+            kg.get("gpu_minutes_limit", DEFAULTS["kaggle_minutes_weekly_max"])
+        )
+        kg_pct = round((kg_used / kg_max) * 100.0, 1) if kg_max > 0 else 0.0
+        try:
+            kg_start = datetime.fromisoformat(
+                str(kg.get("week_start_utc", "")).replace("Z", "+00:00")
             )
-            self._save(self._state)
-            return self.status()
+        except Exception:
+            kg_start = now - timedelta(days=1)
 
-    def status(self) -> Dict[str, Any]:
-        with self._lock:
-            self._check_reset()
-            used = int(self._state.get("used", 0))
-            limit = int(self._state.get("limit", DAILY_LIMIT))
-            pct = round((used / max(1, limit)) * 100.0, 1)
-            return {
-                "used": used,
-                "limit": limit,
-                "remaining": max(0, limit - used),
-                "pct": pct,
-                "calls": int(self._state.get("calls", 0)),
-                "date_pt": self._state.get("date_pt", self._today_pt()),
-                "last_action": self._state.get("last_action", "None"),
-            }
+        services = [
+            {
+                "name": "YouTube API",
+                "used": yt_used,
+                "max": yt_max,
+                "unit": "units",
+                "pct": yt_pct,
+                "reset": _next_youtube_reset_utc(now).strftime("%Y-%m-%d %H:%M UTC"),
+                "eta": _estimate_exhaustion_str(yt_used, yt_max, yt_start, now),
+            },
+            {
+                "name": "GitHub Actions",
+                "used": round(gh_used, 1),
+                "max": gh_max,
+                "unit": "min",
+                "pct": gh_pct,
+                "reset": _next_github_reset_utc(now).strftime("%Y-%m-%d %H:%M UTC"),
+                "eta": _estimate_exhaustion_str(gh_used, gh_max, gh_start, now),
+            },
+            {
+                "name": "Kaggle GPU",
+                "used": round(kg_used, 1),
+                "max": int(kg_max),
+                "unit": "min",
+                "pct": kg_pct,
+                "reset": _next_kaggle_reset_utc(now).strftime("%Y-%m-%d %H:%M UTC"),
+                "eta": _estimate_exhaustion_str(kg_used, kg_max, kg_start, now),
+            },
+            {
+                "name": "Discord",
+                "used": dc_used,
+                "max": dc_max,
+                "unit": "req",
+                "pct": dc_pct,
+                "reset": (dc_start + timedelta(days=1)).strftime("%Y-%m-%d %H:%M UTC"),
+                "eta": _estimate_exhaustion_str(dc_used, dc_max, dc_start, now),
+            },
+        ]
+
+        alerts: List[str] = []
+        for s in services:
+            if s["pct"] >= SOFT_CAP_PCT:
+                alerts.append(
+                    f"EMERGENCY {s['name']}: {s['pct']}% used ({s['used']}/{s['max']} {s['unit']}) | "
+                    f"Est. Exhaust: {s['eta']} | Reset: {s['reset']}"
+                )
+
+        summary_line = " | ".join(
+            f"{s['name']}={s['pct']}% ({s['used']}/{s['max']})" for s in services
+        )
+        return {
+            "services": services,
+            "emergency": len(alerts) > 0,
+            "alerts": alerts,
+            "summary_line": summary_line,
+            "alert_line": " ;; ".join(alerts)
+            if alerts
+            else "OK (all under 75% soft cap)",
+        }

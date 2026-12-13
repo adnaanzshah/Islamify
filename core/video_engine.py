@@ -25,10 +25,12 @@ FONTS_DIR = BASE_DIR / "fonts"
 OUTPUT_DIR = BASE_DIR / "outputs"
 SPRITE_DIR = BASE_DIR / "assets" / "sprites"
 DYNAMIC_SPRITE_DIR = SPRITE_DIR / "dynamic"
+BROLL_DIR = BASE_DIR / "assets" / "broll"
 
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 SPRITE_DIR.mkdir(parents=True, exist_ok=True)
 DYNAMIC_SPRITE_DIR.mkdir(parents=True, exist_ok=True)
+BROLL_DIR.mkdir(parents=True, exist_ok=True)
 
 AVAILABLE_VOICES = [
     {"id": "en-US-AndrewNeural", "label": "Andrew (Deep, Calm — US)"},
@@ -530,7 +532,7 @@ class SpriteManager:
 
 
 class VideoEngine:
-    """Multi-scene 1x-speed video renderer backed by SQLite sprite_registry, theme_palettes & render_history."""
+    """Multi-scene 1x-speed renderer with native, broll (ping-pong loop), and hybrid (2:1) modes."""
 
     def __init__(self) -> None:
         self.db_store = StudioDBStore()
@@ -540,6 +542,19 @@ class VideoEngine:
         )
         self.english_bold_path = self._find_english_font(bold=True)
         self.english_reg_path = self._find_english_font(bold=False)
+
+    @staticmethod
+    def _pick_broll_clip() -> Optional[Path]:
+        if not BROLL_DIR.exists():
+            return None
+        clips = [
+            p
+            for p in BROLL_DIR.glob("*.mp4")
+            if p.is_file() and p.stat().st_size > 1_000
+        ]
+        if not clips:
+            return None
+        return random.choice(clips)
 
     def _pick_fresh_theme_and_voice(
         self, requested_voice: str
@@ -608,7 +623,6 @@ class VideoEngine:
 
     @classmethod
     def _find_english_font(cls, bold: bool = True) -> Optional[str]:
-        """Cross-platform font lookup: repo fonts/ -> Linux/cached DejaVu -> Windows Fonts."""
         preferred_names = (
             [
                 "Inter-Bold.ttf",
@@ -635,7 +649,6 @@ class VideoEngine:
                 "calibri.ttf",
             ]
         )
-
         if FONTS_DIR.exists():
             for name in preferred_names:
                 c = FONTS_DIR / name
@@ -643,16 +656,14 @@ class VideoEngine:
                     return str(c)
             for ttf in FONTS_DIR.rglob("*.ttf"):
                 return str(ttf)
-
-        search_dirs = [
+        for folder in [
             BASE_DIR / ".cache" / "fonts",
             Path.home() / ".local" / "share" / "fonts",
             Path("/usr/share/fonts/truetype/dejavu"),
             Path("/usr/share/fonts/truetype/liberation"),
             Path("/usr/share/fonts/truetype"),
             Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts",
-        ]
-        for folder in search_dirs:
+        ]:
             if not folder.exists():
                 continue
             for name in preferred_names:
@@ -728,7 +739,10 @@ class VideoEngine:
         return font, [text], [0], [min_size], 10
 
     def _draw_watermark(
-        self, img: Image.Image, watermark: str = "@islamify-ai"
+        self,
+        img: Image.Image,
+        watermark: str = "@islamify-ai",
+        keep_alpha: bool = False,
     ) -> Image.Image:
         base = img.convert("RGBA")
         overlay = Image.new("RGBA", base.size, (0, 0, 0, 0))
@@ -743,15 +757,10 @@ class VideoEngine:
             (w - tw - int(w * 0.05), int(h * 0.03)),
             watermark,
             font=wm_font,
-            fill=(255, 255, 255, 115),
+            fill=(255, 255, 255, 130),
         )
-        d.text(
-            ((w - tw) // 2, int(h * 0.85)),
-            watermark,
-            font=wm_font,
-            fill=(255, 255, 255, 70),
-        )
-        return Image.alpha_composite(base, overlay).convert("RGB")
+        composited = Image.alpha_composite(base, overlay)
+        return composited if keep_alpha else composited.convert("RGB")
 
     def _render_scene_frame(
         self,
@@ -767,14 +776,30 @@ class VideoEngine:
         theme: str = "royal_black_gold",
         pal: Optional[Dict[str, Any]] = None,
         y_bias: float = 0.5,
+        transparent: bool = False,
     ) -> None:
         pal = pal or THEME_PALETTES.get(theme, THEME_PALETTES["royal_black_gold"])
         accent = pal["accent"]
         footer_text = footer or f"ISLAMIFY • {watermark}"
-        img = Image.open(
-            str(SpriteManager.get_backdrop(width, height, theme=theme, pal=pal))
-        ).convert("RGB")
-        draw = ImageDraw.Draw(img)
+
+        if transparent:
+            img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(img)
+            accent_fill = (*accent, 255)
+            text_fill = (*pal["text"], 255)
+            sub_fill = (*pal["sub"], 255)
+            shadow_fill = (0, 0, 0, 215)
+            shadow_soft = (0, 0, 0, 155)
+        else:
+            img = Image.open(
+                str(SpriteManager.get_backdrop(width, height, theme=theme, pal=pal))
+            ).convert("RGB")
+            draw = ImageDraw.Draw(img)
+            accent_fill = accent
+            text_fill = pal["text"]
+            sub_fill = pal["sub"]
+            shadow_fill = (0, 0, 0)
+            shadow_soft = (0, 0, 0)
 
         min_dim = min(width, height)
         max_text_w = width - int(width * 0.12)
@@ -791,7 +816,7 @@ class VideoEngine:
         bar_h = max(4, int(min_dim * 0.005))
         draw.rectangle(
             [(width - bar_w) // 2, bar_y, (width + bar_w) // 2, bar_y + bar_h],
-            fill=accent,
+            fill=accent_fill,
         )
 
         safe_top = bar_y + bar_h + int(height * 0.025)
@@ -808,7 +833,7 @@ class VideoEngine:
                 ((width - (kb[2] - kb[0])) // 2, safe_top),
                 kicker_draw,
                 font=kicker_font,
-                fill=accent,
+                fill=accent_fill,
             )
             safe_top += (kb[3] - kb[1]) + int(height * 0.030)
 
@@ -820,14 +845,14 @@ class VideoEngine:
                 (width + int(bar_w * 0.6)) // 2,
                 foot_y - 14,
             ],
-            fill=accent,
+            fill=accent_fill,
         )
         fb = draw.textbbox((0, 0), footer_text, font=font_footer)
         draw.text(
             ((width - (fb[2] - fb[0])) // 2, foot_y),
             footer_text,
             font=font_footer,
-            fill=pal["sub"],
+            fill=sub_fill,
         )
 
         safe_height = max(
@@ -840,8 +865,8 @@ class VideoEngine:
             start_sz = max(44, int(min_dim * 0.088 * random.uniform(0.95, 1.04)))
             min_sz = 28
         else:
-            start_sz = max(48, int(min_dim * 0.072))  # ~78px on 1080x1920
-            min_sz = max(36, int(min_dim * 0.042))  # Never drop below ~45px
+            start_sz = max(48, int(min_dim * 0.072))
+            min_sz = max(36, int(min_dim * 0.042))
 
         font_main, lines, line_widths, line_heights, gap = self._fit_text_block(
             draw,
@@ -860,9 +885,9 @@ class VideoEngine:
         )
         for idx, ln in enumerate(lines):
             x = (width - line_widths[idx]) // 2
-            draw.text((x + 3, cur_y + 3), ln, font=font_main, fill=(0, 0, 0))
-            draw.text((x + 1, cur_y + 1), ln, font=font_main, fill=(0, 0, 0))
-            draw.text((x, cur_y), ln, font=font_main, fill=pal["text"])
+            draw.text((x + 3, cur_y + 3), ln, font=font_main, fill=shadow_fill)
+            draw.text((x + 1, cur_y + 1), ln, font=font_main, fill=shadow_soft)
+            draw.text((x, cur_y), ln, font=font_main, fill=text_fill)
             cur_y += line_heights[idx] + gap
 
         if sub_text:
@@ -873,11 +898,13 @@ class VideoEngine:
             for sln in sub_lines[:3]:
                 sb = draw.textbbox((0, 0), sln, font=font_sub)
                 sx = (width - (sb[2] - sb[0])) // 2
-                draw.text((sx + 2, sub_y + 2), sln, font=font_sub, fill=(0, 0, 0))
-                draw.text((sx, sub_y), sln, font=font_sub, fill=pal["sub"])
+                draw.text((sx + 2, sub_y + 2), sln, font=font_sub, fill=shadow_fill)
+                draw.text((sx, sub_y), sln, font=font_sub, fill=sub_fill)
                 sub_y += (sb[3] - sb[1]) + 10
 
-        self._draw_watermark(img, watermark).save(str(out_path), "PNG")
+        self._draw_watermark(img, watermark, keep_alpha=transparent).save(
+            str(out_path), "PNG"
+        )
 
     async def _synthesize_tts(self, text: str, voice: str, out_mp3: Path) -> None:
         candidates = [voice] + [v["id"] for v in AVAILABLE_VOICES if v["id"] != voice]
@@ -969,6 +996,7 @@ class VideoEngine:
         extra_sprite_topics: Optional[List[str]] = None,
         channel_name: str = "Islamify",
         channel_handle: str = "@islamify-ai",
+        video_mode: str = "native",
         progress_cb: Optional[Callable[[str], None]] = None,
     ) -> Tuple[Path, float]:
         surah = ayah_data["surah"]
@@ -998,6 +1026,16 @@ class VideoEngine:
             if progress_cb:
                 progress_cb(msg)
 
+        requested_mode = (video_mode or "native").strip().lower()
+        broll_clip = self._pick_broll_clip() if requested_mode == "broll" else None
+        active_mode = "broll" if broll_clip is not None else "native"
+        if requested_mode == "broll" and broll_clip is None:
+            log(
+                "VIDEO_MODE=broll requested, but assets/broll/ has no .mp4 clips -> falling back to native."
+            )
+        elif broll_clip is not None:
+            log(f"VIDEO_MODE=broll active (ping-pong loop) -> {broll_clip.name}")
+
         picked_sprites = SpriteManager.pick_unique_sprites_from_db(
             ayah_data=ayah_data,
             db_store=self.db_store,
@@ -1009,7 +1047,7 @@ class VideoEngine:
         sprite_keys = [p[0] for p in picked_sprites]
         sprite_paths = [p[1] for p in picked_sprites]
 
-        combo_key = f"{theme}|{','.join(sorted(sprite_keys))}|{voice}"
+        combo_key = f"{theme}|{active_mode}|{','.join(sorted(sprite_keys))}|{voice}"
         self.db_store.record_render_combo(
             combo_key, theme, ",".join(sprite_keys), voice, f"{surah}:{ayah}"
         )
@@ -1071,21 +1109,7 @@ class VideoEngine:
 
             for idx, sc in enumerate(scenes, start=1):
                 log(
-                    f"Scene {idx}/3 [{theme} | sprites={sprite_keys} | {voice} | {reciter}]: rendering 1x..."
-                )
-                self._render_scene_frame(
-                    sc["img"],
-                    width,
-                    height,
-                    sc["kicker"],
-                    sc["main"],
-                    sc["sub"],
-                    sc["is_arabic"],
-                    footer=footer_text,
-                    watermark=channel_handle,
-                    theme=theme,
-                    pal=pal,
-                    y_bias=y_bias,
+                    f"Scene {idx}/3 [{active_mode} | {theme} | {voice} | {reciter}]: rendering 1x..."
                 )
 
                 if sc["type"] == "arabic_reciter":
@@ -1117,72 +1141,157 @@ class VideoEngine:
                 frames = max(30, int(clip_dur * fps))
                 fade_out_start = max(0.2, clip_dur - 0.35)
                 a_fade_out = max(0.15, clip_dur - 0.40)
+                audio_filter = f"apad,afade=t=in:st=0:d=0.30,afade=t=out:st={a_fade_out:.2f}:d=0.35,loudnorm=I=-16:TP=-1.5:LRA=11"
 
-                s1_w, s2_w = random.randint(130, 220), random.randint(110, 185)
-                v1, v2 = random.randint(34, 66), random.randint(26, 54)
-                y1, y2 = (
-                    round(random.uniform(0.17, 0.31), 2),
-                    round(random.uniform(0.65, 0.79), 2),
-                )
-                off1, off2 = random.randint(0, 480), random.randint(120, 680)
+                rendered_broll = False
+                if active_mode == "broll" and broll_clip is not None:
+                    self._render_scene_frame(
+                        sc["img"],
+                        width,
+                        height,
+                        sc["kicker"],
+                        sc["main"],
+                        sc["sub"],
+                        sc["is_arabic"],
+                        footer=footer_text,
+                        watermark=channel_handle,
+                        theme=theme,
+                        pal=pal,
+                        y_bias=y_bias,
+                        transparent=True,
+                    )
+                    broll_filter = (
+                        f"[0:v]split[fwd][rev_in];[rev_in]reverse[rev];"
+                        f"[fwd][rev]concat=n=2:v=1:a=0,loop=loop=-1:size=32767:start=0,"
+                        f"scale={width}:{height}:force_original_aspect_ratio=increase,"
+                        f"crop={width}:{height},fps={fps},"
+                        f"eq=brightness=-0.16:saturation=0.88,vignette=PI/4[bg];"
+                        f"[1:v]format=rgba[fg];"
+                        f"[bg][fg]overlay=0:0:shortest=1,"
+                        f"fade=t=in:st=0:d=0.35,fade=t=out:st={fade_out_start:.2f}:d=0.35,format=yuv420p[v]"
+                    )
+                    broll_cmd = [
+                        "ffmpeg",
+                        "-y",
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-i",
+                        str(broll_clip),
+                        "-loop",
+                        "1",
+                        "-i",
+                        str(sc["img"]),
+                        "-i",
+                        str(sc["mp3"]),
+                        "-filter_complex",
+                        broll_filter,
+                        "-map",
+                        "[v]",
+                        "-map",
+                        "2:a",
+                        "-af",
+                        audio_filter,
+                        "-t",
+                        f"{clip_dur:.2f}",
+                        "-c:v",
+                        codec,
+                        *preset_args,
+                        "-c:a",
+                        "aac",
+                        "-b:a",
+                        "192k",
+                        "-ar",
+                        "44100",
+                        "-ac",
+                        "2",
+                        str(sc["clip"]),
+                    ]
+                    try:
+                        subprocess.run(broll_cmd, check=True, timeout=180)
+                        rendered_broll = True
+                    except Exception as exc:
+                        log(
+                            f"B-roll scene {idx} failed ({exc}) -> falling back to native."
+                        )
+                        rendered_broll = False
 
-                filter_complex = (
-                    f"[0:v]scale={width * 2}:{height * 2},"
-                    f"zoompan=z='min(zoom+0.00040,1.05)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={width}x{height}:fps={fps}[bg];"
-                    f"[1:v]format=rgba,scale={s1_w}:-1[sp1];"
-                    f"[2:v]format=rgba,scale={s2_w}:-1[sp2];"
-                    f"[bg][sp1]overlay=x='mod(t*{v1}+{off1},W+{s1_w})-{s1_w}':y='H*{y1}+sin(t*1.4)*26':shortest=1[tmpv];"
-                    f"[tmpv][sp2]overlay=x='W-mod(t*{v2}+{off2},W+{s2_w})':y='H*{y2}+cos(t*1.2)*28':shortest=1,"
-                    f"fade=t=in:st=0:d=0.35,fade=t=out:st={fade_out_start:.2f}:d=0.35,format=yuv420p[v]"
-                )
-                audio_filter = (
-                    f"apad,afade=t=in:st=0:d=0.30,afade=t=out:st={a_fade_out:.2f}:d=0.35,"
-                    f"loudnorm=I=-16:TP=-1.5:LRA=11"
-                )
-                cmd = [
-                    "ffmpeg",
-                    "-y",
-                    "-hide_banner",
-                    "-loglevel",
-                    "error",
-                    "-loop",
-                    "1",
-                    "-i",
-                    str(sc["img"]),
-                    "-loop",
-                    "1",
-                    "-i",
-                    str(sprite_paths[0]),
-                    "-loop",
-                    "1",
-                    "-i",
-                    str(sprite_paths[1]),
-                    "-i",
-                    str(sc["mp3"]),
-                    "-filter_complex",
-                    filter_complex,
-                    "-map",
-                    "[v]",
-                    "-map",
-                    "3:a",
-                    "-af",
-                    audio_filter,
-                    "-t",
-                    f"{clip_dur:.2f}",
-                    "-c:v",
-                    codec,
-                    *preset_args,
-                    "-c:a",
-                    "aac",
-                    "-b:a",
-                    "192k",
-                    "-ar",
-                    "44100",
-                    "-ac",
-                    "2",
-                    str(sc["clip"]),
-                ]
-                subprocess.run(cmd, check=True, timeout=180)
+                if not rendered_broll:
+                    self._render_scene_frame(
+                        sc["img"],
+                        width,
+                        height,
+                        sc["kicker"],
+                        sc["main"],
+                        sc["sub"],
+                        sc["is_arabic"],
+                        footer=footer_text,
+                        watermark=channel_handle,
+                        theme=theme,
+                        pal=pal,
+                        y_bias=y_bias,
+                        transparent=False,
+                    )
+                    s1_w, s2_w = random.randint(130, 220), random.randint(110, 185)
+                    v1, v2 = random.randint(34, 66), random.randint(26, 54)
+                    y1, y2 = (
+                        round(random.uniform(0.17, 0.31), 2),
+                        round(random.uniform(0.65, 0.79), 2),
+                    )
+                    off1, off2 = random.randint(0, 480), random.randint(120, 680)
+                    filter_complex = (
+                        f"[0:v]scale={width * 2}:{height * 2},"
+                        f"zoompan=z='min(zoom+0.00040,1.05)':d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={width}x{height}:fps={fps}[bg];"
+                        f"[1:v]format=rgba,scale={s1_w}:-1[sp1];"
+                        f"[2:v]format=rgba,scale={s2_w}:-1[sp2];"
+                        f"[bg][sp1]overlay=x='mod(t*{v1}+{off1},W+{s1_w})-{s1_w}':y='H*{y1}+sin(t*1.4)*26':shortest=1[tmpv];"
+                        f"[tmpv][sp2]overlay=x='W-mod(t*{v2}+{off2},W+{s2_w})':y='H*{y2}+cos(t*1.2)*28':shortest=1,"
+                        f"fade=t=in:st=0:d=0.35,fade=t=out:st={fade_out_start:.2f}:d=0.35,format=yuv420p[v]"
+                    )
+                    cmd = [
+                        "ffmpeg",
+                        "-y",
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-loop",
+                        "1",
+                        "-i",
+                        str(sc["img"]),
+                        "-loop",
+                        "1",
+                        "-i",
+                        str(sprite_paths[0]),
+                        "-loop",
+                        "1",
+                        "-i",
+                        str(sprite_paths[1]),
+                        "-i",
+                        str(sc["mp3"]),
+                        "-filter_complex",
+                        filter_complex,
+                        "-map",
+                        "[v]",
+                        "-map",
+                        "3:a",
+                        "-af",
+                        audio_filter,
+                        "-t",
+                        f"{clip_dur:.2f}",
+                        "-c:v",
+                        codec,
+                        *preset_args,
+                        "-c:a",
+                        "aac",
+                        "-b:a",
+                        "192k",
+                        "-ar",
+                        "44100",
+                        "-ac",
+                        "2",
+                        str(sc["clip"]),
+                    ]
+                    subprocess.run(cmd, check=True, timeout=180)
 
             concat_txt = tmp_dir / "concat.txt"
             concat_txt.write_text(
