@@ -53,7 +53,7 @@ def _save_json_list(path: Path, data: List[Dict[str, Any]]) -> None:
 
 
 def generate_batch_ideas_and_broll_prompts(
-    model: str = "gemini-2.0-flash",
+    model: str = "gemini-3.5-flash-lite",
 ) -> Dict[str, Any]:
     """Makes ONE Gemini API call per workflow run to generate future video ideas and Kaggle B-roll prompts."""
     api_key = _load_env_key("GEMINI_API_KEY")
@@ -62,7 +62,10 @@ def generate_batch_ideas_and_broll_prompts(
 
     qt = QuotaTracker()
     if not qt.can_call_gemini():
-        return {"ok": False, "reason": "Gemini API reached 75% soft cap today; skipping call."}
+        return {
+            "ok": False,
+            "reason": "Gemini API reached 75% soft cap today; skipping call.",
+        }
 
     prompt_text = (
         "You are planning calm, serene Islamic YouTube Shorts content for @islamify-ai. "
@@ -75,7 +78,11 @@ def generate_batch_ideas_and_broll_prompts(
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
     payload = {
         "contents": [{"parts": [{"text": prompt_text}]}],
-        "generationConfig": {"temperature": 0.8},
+        "generationConfig": {
+            "temperature": 0.7,
+            "responseMimeType": "application/json",
+            "maxOutputTokens": 1024,
+        },
     }
 
     req = urllib.request.Request(
@@ -86,22 +93,24 @@ def generate_batch_ideas_and_broll_prompts(
     )
 
     try:
-        with urllib.request.urlopen(req, timeout=25) as resp:
+        with urllib.request.urlopen(req, timeout=30) as resp:
             raw = json.loads(resp.read().decode("utf-8"))
         qt.add_gemini_requests(1)
     except Exception as exc:
         return {"ok": False, "reason": f"Gemini API error: {exc}"}
 
     try:
-        text = raw["candidates"][0]["content"]["parts"][0]["text"].strip()
-        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE | re.DOTALL).strip()
+        parts = raw["candidates"][0]["content"]["parts"]
+        text = "".join(p.get("text", "") for p in parts).strip()
+        text = re.sub(
+            r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE | re.DOTALL
+        ).strip()
         parsed = json.loads(text)
     except Exception as exc:
         return {"ok": False, "reason": f"Failed to parse Gemini JSON: {exc}"}
 
     now_iso = datetime.now(timezone.utc).isoformat()
 
-    # Append new video ideas (capped at MAX_STORED_IDEAS)
     ideas = _load_json_list(IDEAS_FILE)
     added_ideas = 0
     for item in parsed.get("video_ideas", []):
@@ -112,14 +121,15 @@ def generate_batch_ideas_and_broll_prompts(
         ideas = ideas[-MAX_STORED_IDEAS:]
     _save_json_list(IDEAS_FILE, ideas)
 
-    # Append new B-roll prompts for Kaggle (deduped by name, capped at MAX_STORED_PROMPTS)
     prompts = _load_json_list(BROLL_PROMPTS_FILE)
     existing_names = {str(p.get("name", "")).lower() for p in prompts}
     added_prompts = 0
     for item in parsed.get("broll_prompts", []):
         if not isinstance(item, dict) or not item.get("prompt"):
             continue
-        safe_name = re.sub(r"[^a-z0-9_]+", "_", str(item.get("name", "")).lower()).strip("_")
+        safe_name = re.sub(
+            r"[^a-z0-9_]+", "_", str(item.get("name", "")).lower()
+        ).strip("_")
         if not safe_name or safe_name in existing_names:
             continue
         prompts.append(
