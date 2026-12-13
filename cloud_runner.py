@@ -1,5 +1,6 @@
 import argparse
 from datetime import datetime, timedelta, timezone
+import json
 from pathlib import Path
 import random
 import re
@@ -14,8 +15,10 @@ from core.storage_manager import DynamicStorageManager
 from core.video_engine import DYNAMIC_SPRITE_DIR
 
 BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = BASE_DIR / "data"
 CONFIG_FILE = BASE_DIR / "studio_config.txt"
 CHANNEL_FILE = BASE_DIR / "channel.txt"
+LAST_UPLOAD_FILE = DATA_DIR / "last_upload.json"
 MAX_SAFE_UPLOADS = 6
 MAX_PER_RUN = 3  # 2 daily runs x 3 = up to 6/day during catch-up
 MAX_CACHED_SPRITES = 60  # FIFO cap: pops oldest sprite only when exceeded
@@ -77,6 +80,47 @@ def is_content_safe(text: str) -> bool:
     return words.isdisjoint(SAFETY_BLOCKLIST)
 
 
+def format_publish_timing_ist(
+    publish_ist: Optional[datetime], mode: str, video_title: str = ""
+) -> str:
+    """Formats clear IST publishing details for studio_config.txt, last_upload.json, and Discord."""
+    title_part = f' — "{video_title.strip()}"' if video_title and video_title.strip() else ""
+    if mode == "schedule" and publish_ist is not None:
+        dt_ist = publish_ist.astimezone(IST)
+        day_str = dt_ist.strftime("%A, %d %b %Y")
+        time_str = dt_ist.strftime("%I:%M %p IST").lstrip("0")
+        return f"SCHEDULED for {day_str} at {time_str}{title_part}"
+
+    now_ist = datetime.now(timezone.utc).astimezone(IST)
+    now_day = now_ist.strftime("%A, %d %b %Y")
+    now_time = now_ist.strftime("%I:%M %p IST").lstrip("0")
+    return f"PUBLISHING NOW at {now_time} ({now_day}){title_part}"
+
+
+def save_last_upload_record(
+    title: str,
+    publish_ist: Optional[datetime],
+    mode: str,
+    url: str = "",
+) -> str:
+    """Persists latest upload/schedule details to data/last_upload.json and returns IST timing text."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    is_scheduled = mode == "schedule" and publish_ist is not None
+    publish_at_iso = publish_ist.astimezone(IST).isoformat() if is_scheduled else ""
+    timing_text = format_publish_timing_ist(publish_ist, mode, video_title=title)
+    payload = {
+        "title": title,
+        "publish_now": not is_scheduled,
+        "publish_mode": "schedule" if is_scheduled else mode,
+        "publish_at": publish_at_iso,
+        "publish_status_ist": timing_text,
+        "url": url,
+        "updated_utc": datetime.now(timezone.utc).isoformat(),
+    }
+    LAST_UPLOAD_FILE.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return timing_text
+
+
 def prune_sprite_queue_fifo(
     db_store: StudioDBStore, max_keep: int = MAX_CACHED_SPRITES
 ) -> int:
@@ -119,9 +163,9 @@ def prune_sprite_queue_fifo(
 def build_daily_slots_ist(target_date_utc: datetime) -> List[datetime]:
     """
     Generate 3 daily publish times in IST for target_date, rounded to :00 or :30:
-    - Slot 1: 10:00 AM – 01:30 PM IST
-    - Slot 2: 02:00 PM – 05:30 PM IST
-    - Slot 3: 06:00 PM – 09:30 PM IST
+- Slot 1: 10:00 AM – 01:30 PM IST
+- Slot 2: 02:00 PM – 05:30 PM IST
+- Slot 3: 06:00 PM – 09:30 PM IST
     """
     target_ist = target_date_utc.astimezone(IST).replace(
         hour=0, minute=0, second=0, microsecond=0
@@ -387,6 +431,7 @@ def write_status_to_config(
     storage_manager: DynamicStorageManager,
     buffer_status: str = "",
     daily_note: str = "",
+    last_publish_status: str = "",
 ) -> None:
     now_utc = datetime.now(timezone.utc).strftime("%d/%m/%y %H:%M:%S UTC")
     snap = storage_manager.snapshot()
@@ -408,6 +453,7 @@ def write_status_to_config(
     s_num, s_name, s_total = db_store.get_surah_by_seq(cfg["SERIES_INDEX"])
     surah_total_catalog = db_store.get_surah_catalog_count()
     note_val = daily_note.strip() if daily_note else ""
+    publish_status_val = last_publish_status.strip() if last_publish_status else "N/A"
 
     content = (
         "# ==============================================================================\n"
@@ -443,6 +489,7 @@ def write_status_to_config(
         f"LAST_RUN_UTC={now_utc}\n"
         f"LAST_RESULT={last_result}\n"
         f"LAST_UPLOADED_VIDEO={last_video}\n"
+        f"LAST_PUBLISH_STATUS={publish_status_val}\n"
         f"REMAINING_TODAY={remaining}\n"
         f"BUFFER_STATUS={buffer_status or 'N/A'}\n"
         f"SERIES_PROGRESS=Surah {s_num} ({s_name}) Ayah {cfg['SERIES_NEXT_AYAH']}/{s_total} [Catalog: {surah_total_catalog} Surahs] | Reciter: {cfg['SERIES_RECITER'] or 'auto'}\n"
@@ -770,6 +817,7 @@ def run_cloud_batch(
 
     uploaded_ok = 0
     last_video = "None"
+    last_publish_status = "N/A"
     last_result = "Starting..."
     last_error = ""
     daily_note = audit_note
@@ -831,6 +879,7 @@ def run_cloud_batch(
 
             if is_local_only:
                 last_video = f"[LOCAL] {out_path.name} | {seo_meta['title']}"
+                last_publish_status = f"LOCAL ONLY ({out_path.name})"
                 uploaded_ok += 1
                 last_result = f"Completed {uploaded_ok}/{count} (UPLOAD_TO_YOUTUBE=false — saved locally)"
                 write_status_to_config(
@@ -842,6 +891,7 @@ def run_cloud_batch(
                     storage_manager,
                     buffer_status,
                     daily_note,
+                    last_publish_status,
                 )
                 continue
 
@@ -864,6 +914,13 @@ def run_cloud_batch(
                 cfg["UPLOADED_TODAY"] += 1
                 cfg["SLOT_INDEX_TODAY"] += 1
                 last_video = seo_meta["title"]
+                video_url = str(res.get("url", "") or "")
+                last_publish_status = save_last_upload_record(
+                    title=seo_meta["title"],
+                    publish_ist=publish_ist,
+                    mode=mode,
+                    url=video_url,
+                )
 
                 video_id = res.get("id") or res.get("video_id") or ""
                 if video_id:
@@ -877,11 +934,13 @@ def run_cloud_batch(
                     )
 
                 when_str = (
-                    publish_ist.strftime("%d/%m %I:%M %p IST") if publish_ist else mode
+                    publish_ist.strftime("%A, %d %b %Y at %I:%M %p IST").lstrip("0")
+                    if (mode == "schedule" and publish_ist)
+                    else "PUBLISHING NOW"
                 )
                 last_result = f"Uploaded {uploaded_ok}/{count} ({pillar} -> {when_str} | {cfg['UPLOADED_TODAY']}/{daily_target} today)"
                 print(
-                    f"[cloud:{channel_handle}] Uploaded OK -> {res.get('url', '')} ({when_str})"
+                    f"[cloud:{channel_handle}] Uploaded OK -> {video_url} ({last_publish_status})"
                 )
                 try:
                     out_path.unlink()
@@ -896,6 +955,7 @@ def run_cloud_batch(
                     storage_manager,
                     buffer_status,
                     daily_note,
+                    last_publish_status,
                 )
             else:
                 last_error = str(res.get("error", "Unknown upload error"))
@@ -910,6 +970,7 @@ def run_cloud_batch(
                     storage_manager,
                     buffer_status,
                     daily_note,
+                    last_publish_status,
                 )
 
         force_tag = " [FORCED]" if force_run else ""
@@ -928,6 +989,7 @@ def run_cloud_batch(
             storage_manager,
             buffer_status,
             daily_note,
+            last_publish_status,
         )
         print(f"[cloud:{channel_handle}] Updated studio_config.txt -> {last_result}")
 
