@@ -72,5 +72,19 @@
     "source": "gemini",
     "used": false,
     "created_utc": "2026-12-13T10:17:17.658303+00:00"
+  },
+  {
+    "name": "flowing_mountain_creek",
+    "prompt": "Cinematic vertical 9:16 slow motion shot of a crystal clear stream flowing gently over smooth river stones, lush green moss lining the banks, soft morning mist filtering through distant pine trees, extremely peaceful, photorealistic, no people, no text, ambient nature lighting.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-13T11:44:35.820650+00:00"
+  },
+  {
+    "name": "candlelight_stone_alcove",
+    "prompt": "Cinematic vertical 9:16 slow motion shot of a single warm flickering candle resting inside a rustic carved stone alcove, soft golden shadows dancing gently on ancient textured masonry, serene and meditative atmosphere, no people, no text, macro aesthetic.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-13T11:44:35.820650+00:00"
   }
 ]
