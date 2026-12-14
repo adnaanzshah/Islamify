@@ -86,5 +86,19 @@
     "source": "gemini",
     "used": false,
     "created_utc": "2026-12-13T11:44:35.820650+00:00"
+  },
+  {
+    "name": "sunlit_palm_shadows",
+    "prompt": "Cinematic vertical 9:16 slow motion shot of gentle morning sunlight filtering through tall date palm fronds, casting soft moving shadows against a textured warm stone wall, peaceful ambient nature scene, no people, no faces, zero text, highly detailed, photorealistic.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-14T02:36:14.719420+00:00"
+  },
+  {
+    "name": "floating_cloud_horizon",
+    "prompt": "Cinematic vertical 9:16 slow motion drone shot drifting slowly above a sea of soft white clouds at twilight, illuminated by a gentle amber horizon, serene and meditative atmosphere, no people, no faces, zero text, photorealistic.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-14T02:36:14.719420+00:00"
   }
 ]
