@@ -100,5 +100,19 @@
     "source": "gemini",
     "used": false,
     "created_utc": "2026-12-14T02:36:14.719420+00:00"
+  },
+  {
+    "name": "mossy_forest_canopy",
+    "prompt": "Vertical 9:16 slow motion shot of sunlight filtering softly through a lush, misty ancient forest canopy, gentle rays dancing on emerald green moss, no people, peaceful ambient nature, cinematic lighting.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-14T23:10:26.459996+00:00"
+  },
+  {
+    "name": "flowing_desert_spring",
+    "prompt": "Vertical 9:16 slow motion capture of crystal clear water gently trickling over smooth weathered river stones in a quiet oasis, surrounded by date palms, serene and meditative, no people.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-14T23:10:26.459996+00:00"
   }
 ]
