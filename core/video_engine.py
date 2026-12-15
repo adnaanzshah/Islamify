@@ -10,14 +10,13 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
-
 import arabic_reshaper
 from bidi.algorithm import get_display
 import edge_tts
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
-
 from core.db_store import StudioDBStore
 from core.quran_api import QuranAPI
+from core.simulator import is_external_broll_enabled
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 AMIRI_DIR = BASE_DIR / "Amiri"
@@ -26,7 +25,6 @@ OUTPUT_DIR = BASE_DIR / "outputs"
 SPRITE_DIR = BASE_DIR / "assets" / "sprites"
 DYNAMIC_SPRITE_DIR = SPRITE_DIR / "dynamic"
 BROLL_DIR = BASE_DIR / "assets" / "broll"
-
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 SPRITE_DIR.mkdir(parents=True, exist_ok=True)
 DYNAMIC_SPRITE_DIR.mkdir(parents=True, exist_ok=True)
@@ -39,8 +37,26 @@ AVAILABLE_VOICES = [
     {"id": "en-US-GuyNeural", "label": "Guy (Narrative — US)"},
     {"id": "en-AU-WilliamNeural", "label": "William (Gentle — AU)"},
 ]
-
 GOLD_ACCENT = (245, 204, 126)
+
+ENGLISH_RECITER_ID = "en.walk"
+
+# Phonetic overrides strictly for edge-tts speech synthesis.
+# Short consonant-heavy tokens like "aad" or "ahd" get spelled letter-by-letter;
+# vowel-rich phonetic forms read naturally as spoken words while keeping on-screen text intact.
+TTS_PRONUNCIATION_MAP = {
+    "'aad": "aud",
+    "'ad": "aud",
+    " aad ": " aud ",
+    " ahd ": " aud ",
+    "thamud": "thamood",
+    "al-fatihah": "al faatihah",
+    "al-baqarah": "al baqarah",
+    "al-asr": "al asr",
+    "al-ikhlas": "al ikhlaas",
+    "ash-sharh": "ash sharh",
+    "ad-duhaa": "ad duhaa",
+}
 
 THEME_PALETTES: Dict[str, Dict[str, Any]] = {
     "royal_black_gold": {
@@ -219,10 +235,8 @@ class SpriteManager:
         if path.exists():
             db_store.register_sprite(safe, str(path), source="cached")
             return safe, path
-
         if progress_cb:
             progress_cb(f"Downloading sprite for '{safe}'...")
-
         try:
             q = urllib.parse.quote(f"{safe} silhouette png")
             api_url = (
@@ -259,7 +273,6 @@ class SpriteManager:
                             return safe, path
         except Exception:
             pass
-
         cls._create_procedural_sprite(safe, path, accent=accent)
         db_store.register_sprite(safe, str(path), source="procedural")
         return safe, path
@@ -280,17 +293,14 @@ class SpriteManager:
             cls.download_and_register(
                 term, db_store, accent=accent, progress_cb=progress_cb
             )
-
         lru_rows = db_store.get_sprites_lru(limit=24)
         valid_rows = [r for r in lru_rows if Path(r["file_path"]).exists()]
-
         if len(valid_rows) >= count:
             pool = valid_rows[: max(count * 2, 6)]
             chosen = random.sample(pool, count)
             for row in chosen:
                 db_store.mark_sprite_used(row["sprite_key"])
             return [(row["sprite_key"], Path(row["file_path"])) for row in chosen]
-
         fallback_seed = f"motif_{random.randint(100, 999)}"
         res = cls.download_and_register(
             fallback_seed, db_store, accent=accent, progress_cb=progress_cb
@@ -426,7 +436,6 @@ class SpriteManager:
         path = SPRITE_DIR / f"backdrop_v3_{theme}_{width}x{height}.png"
         if path.exists():
             return path
-
         core, edge, accent, style = (
             pal["core"],
             pal["edge"],
@@ -437,7 +446,6 @@ class SpriteManager:
         draw = ImageDraw.Draw(img)
         cx, cy = width // 2, int(height * 0.45)
         max_r = int(math.hypot(width, height) * 0.72)
-
         for r in range(max_r, 0, -14):
             t = 1.0 - (r / max_r)
             curve = t**1.25
@@ -447,7 +455,6 @@ class SpriteManager:
                     int(edge[i] + (core[i] - edge[i]) * curve) for i in range(3)
                 ),
             )
-
         rng = random.Random(hash(theme) & 0xFFFF)
         if style == "stars":
             for _ in range(160):
@@ -525,7 +532,6 @@ class SpriteManager:
             cls._draw_mosque_silhouette(
                 draw, width, height, fill=tuple(max(0, c - 6) for c in edge)
             )
-
         img = img.filter(ImageFilter.GaussianBlur(radius=0.5))
         img.save(str(path), "PNG")
         return path
@@ -544,7 +550,24 @@ class VideoEngine:
         self.english_reg_path = self._find_english_font(bold=False)
 
     @staticmethod
+    def _normalize_tts_text(text: str) -> str:
+        """
+        Normalize Sahih International punctuation/transliteration strictly for TTS speech
+        so edge-tts never spells out words like 'Aad as "A-A-D" or pauses awkwardly on brackets.
+        On-screen text remains untouched.
+        """
+        spoken = text or ""
+        spoken = spoken.replace("[", "").replace("]", "")
+        spoken = spoken.replace("‘", "'").replace("’", "'")
+        for raw, replacement in TTS_PRONUNCIATION_MAP.items():
+            spoken = re.sub(re.escape(raw), replacement, spoken, flags=re.IGNORECASE)
+        spoken = re.sub(r"\s+", " ", spoken).strip()
+        return spoken
+
+    @staticmethod
     def _pick_broll_clip() -> Optional[Path]:
+        if not is_external_broll_enabled():
+            return None
         if not BROLL_DIR.exists():
             return None
         clips = [
@@ -566,7 +589,6 @@ class VideoEngine:
         else:
             key = random.choice(list(THEME_PALETTES.keys()))
             pal = {"theme_key": key, **THEME_PALETTES[key]}
-
         recent = self.db_store.get_recent_render_history(limit=6)
         if not requested_voice or requested_voice == "random":
             recent_voices = {r["voice"] for r in recent[:2]}
@@ -736,7 +758,15 @@ class VideoEngine:
                 return font, lines, line_widths, line_heights, gap
             size -= 3
         font = self._load_font(font_path, min_size)
-        return font, [text], [0], [min_size], 10
+        fallback_line = self._reshape_arabic(text) if is_arabic else text
+        fb_box = draw.textbbox((0, 0), fallback_line, font=font)
+        return (
+            font,
+            [fallback_line],
+            [fb_box[2] - fb_box[0]],
+            [max(min_size // 2, fb_box[3] - fb_box[1])],
+            10,
+        )
 
     def _draw_watermark(
         self,
@@ -781,7 +811,6 @@ class VideoEngine:
         pal = pal or THEME_PALETTES.get(theme, THEME_PALETTES["royal_black_gold"])
         accent = pal["accent"]
         footer_text = footer or f"ISLAMIFY • {watermark}"
-
         if transparent:
             img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
             draw = ImageDraw.Draw(img)
@@ -800,7 +829,6 @@ class VideoEngine:
             sub_fill = pal["sub"]
             shadow_fill = (0, 0, 0)
             shadow_soft = (0, 0, 0)
-
         min_dim = min(width, height)
         max_text_w = width - int(width * 0.12)
         font_kicker = self._load_font(
@@ -810,7 +838,6 @@ class VideoEngine:
             self.english_reg_path, max(18, int(min_dim * 0.023))
         )
         font_sub = self._load_font(self.english_reg_path, max(24, int(min_dim * 0.031)))
-
         bar_w = int(width * 0.18)
         bar_y = int(height * 0.09)
         bar_h = max(4, int(min_dim * 0.005))
@@ -818,7 +845,6 @@ class VideoEngine:
             [(width - bar_w) // 2, bar_y, (width + bar_w) // 2, bar_y + bar_h],
             fill=accent_fill,
         )
-
         safe_top = bar_y + bar_h + int(height * 0.025)
         if kicker:
             has_arabic = any("\u0600" <= ch <= "\u06ff" for ch in kicker)
@@ -836,7 +862,6 @@ class VideoEngine:
                 fill=accent_fill,
             )
             safe_top += (kb[3] - kb[1]) + int(height * 0.030)
-
         foot_y = height - int(height * 0.08)
         draw.rectangle(
             [
@@ -854,20 +879,17 @@ class VideoEngine:
             font=font_footer,
             fill=sub_fill,
         )
-
         safe_height = max(
             180,
             (foot_y - 36 - (int(height * 0.11) if sub_text else int(height * 0.03)))
             - safe_top,
         )
-
         if is_arabic:
             start_sz = max(44, int(min_dim * 0.088 * random.uniform(0.95, 1.04)))
             min_sz = 28
         else:
             start_sz = max(48, int(min_dim * 0.072))
             min_sz = max(36, int(min_dim * 0.042))
-
         font_main, lines, line_widths, line_heights, gap = self._fit_text_block(
             draw,
             main_text,
@@ -878,7 +900,6 @@ class VideoEngine:
             min_sz,
             is_arabic=is_arabic,
         )
-
         total_h = sum(line_heights) + gap * max(0, len(lines) - 1)
         cur_y = safe_top + int(
             max(0, safe_height - total_h) * max(0.25, min(0.75, y_bias))
@@ -889,7 +910,6 @@ class VideoEngine:
             draw.text((x + 1, cur_y + 1), ln, font=font_main, fill=shadow_soft)
             draw.text((x, cur_y), ln, font=font_main, fill=text_fill)
             cur_y += line_heights[idx] + gap
-
         if sub_text:
             sub_lines = self._wrap_text(draw, sub_text, font_sub, max_text_w)
             sub_y = min(
@@ -901,18 +921,18 @@ class VideoEngine:
                 draw.text((sx + 2, sub_y + 2), sln, font=font_sub, fill=shadow_fill)
                 draw.text((sx, sub_y), sln, font=font_sub, fill=sub_fill)
                 sub_y += (sb[3] - sb[1]) + 10
-
         self._draw_watermark(img, watermark, keep_alpha=transparent).save(
             str(out_path), "PNG"
         )
 
     async def _synthesize_tts(self, text: str, voice: str, out_mp3: Path) -> None:
+        spoken_text = self._normalize_tts_text(text)
         candidates = [voice] + [v["id"] for v in AVAILABLE_VOICES if v["id"] != voice]
         last_err: Optional[Exception] = None
         for attempt in range(3):
             chosen_voice = candidates[attempt % len(candidates)]
             try:
-                await edge_tts.Communicate(text=text, voice=chosen_voice).save(
+                await edge_tts.Communicate(text=spoken_text, voice=chosen_voice).save(
                     str(out_mp3)
                 )
                 if out_mp3.exists() and out_mp3.stat().st_size > 200:
@@ -1011,10 +1031,8 @@ class VideoEngine:
         footer_text = f"{channel_name.upper()} • {channel_handle}"
         brand_sub = f"{channel_name} • {channel_handle}"
         target_dur = max(10, int(target_duration))
-
         pal, voice = self._pick_fresh_theme_and_voice(voice)
         theme = pal.get("theme_key", "royal_black_gold")
-
         slug = (
             re.sub(r"[^a-z0-9]+", "_", channel_handle.lstrip("@").lower()).strip("_")
             or "islamify"
@@ -1027,9 +1045,15 @@ class VideoEngine:
                 progress_cb(msg)
 
         requested_mode = (video_mode or "native").strip().lower()
-        broll_clip = self._pick_broll_clip() if requested_mode == "broll" else None
+        broll_clip = (
+            self._pick_broll_clip()
+            if (requested_mode == "broll" and is_external_broll_enabled())
+            else None
+        )
         active_mode = "broll" if broll_clip is not None else "native"
-        if requested_mode == "broll" and broll_clip is None:
+        if requested_mode == "broll" and not is_external_broll_enabled():
+            log("ENABLE_EXTERNAL_BROLL=false -> staying in local native sprite mode.")
+        elif requested_mode == "broll" and broll_clip is None:
             log(
                 "VIDEO_MODE=broll requested, but assets/broll/ has no .mp4 clips -> falling back to native."
             )
@@ -1046,20 +1070,16 @@ class VideoEngine:
         )
         sprite_keys = [p[0] for p in picked_sprites]
         sprite_paths = [p[1] for p in picked_sprites]
-
         combo_key = f"{theme}|{active_mode}|{','.join(sorted(sprite_keys))}|{voice}"
         self.db_store.record_render_combo(
             combo_key, theme, ",".join(sprite_keys), voice, f"{surah}:{ayah}"
         )
-
         y_bias = random.uniform(0.38, 0.60)
         intro_line = intro_text or "Take a moment for a calm reminder from the Quran."
         english_line = english_text or ayah_data["english"]
-
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
             raw_mp4 = tmp_dir / "raw_concat.mp4"
-
             scenes = [
                 {
                     "img": tmp_dir / "scene_1.png",
@@ -1089,7 +1109,7 @@ class VideoEngine:
                     "img": tmp_dir / "scene_3.png",
                     "mp3": tmp_dir / "audio_3.mp3",
                     "clip": tmp_dir / "clip_3.mp4",
-                    "type": "tts",
+                    "type": "english_reciter",
                     "narration": english_line,
                     "kicker": f"MEANING • {surah}:{ayah}",
                     "main": f'"{ayah_data["english"]}"',
@@ -1098,7 +1118,6 @@ class VideoEngine:
                     "pad": 0.45,
                 },
             ]
-
             fps = 30
             codec = "h264_nvenc" if self.nvenc_available else "libx264"
             preset_args = (
@@ -1106,12 +1125,10 @@ class VideoEngine:
                 if codec == "h264_nvenc"
                 else ["-preset", "medium", "-crf", "18"]
             )
-
             for idx, sc in enumerate(scenes, start=1):
                 log(
                     f"Scene {idx}/3 [{active_mode} | {theme} | {voice} | {reciter}]: rendering 1x..."
                 )
-
                 if sc["type"] == "arabic_reciter":
                     try:
                         quran_api.download_ayah_audio(surah, ayah, reciter, sc["mp3"])
@@ -1133,16 +1150,30 @@ class VideoEngine:
                             ],
                             check=True,
                         )
+                elif sc["type"] == "english_reciter":
+                    try:
+                        quran_api.download_ayah_audio(
+                            surah, ayah, ENGLISH_RECITER_ID, sc["mp3"]
+                        )
+                        log(
+                            f"Using authentic English audio ({ENGLISH_RECITER_ID}) for {surah}:{ayah}."
+                        )
+                    except Exception:
+                        norm = self._normalize_tts_text(sc["narration"])
+                        log(
+                            f"Authentic English audio ({ENGLISH_RECITER_ID}) unavailable -> normalized edge-tts: {norm[:60]}..."
+                        )
+                        asyncio.run(
+                            self._synthesize_tts(sc["narration"], voice, sc["mp3"])
+                        )
                 else:
                     asyncio.run(self._synthesize_tts(sc["narration"], voice, sc["mp3"]))
-
                 audio_len = max(1.0, self._probe_duration(sc["mp3"]))
                 clip_dur = round(audio_len + sc["pad"], 2)
                 frames = max(30, int(clip_dur * fps))
                 fade_out_start = max(0.2, clip_dur - 0.35)
                 a_fade_out = max(0.15, clip_dur - 0.40)
                 audio_filter = f"apad,afade=t=in:st=0:d=0.30,afade=t=out:st={a_fade_out:.2f}:d=0.35,loudnorm=I=-16:TP=-1.5:LRA=11"
-
                 rendered_broll = False
                 if active_mode == "broll" and broll_clip is not None:
                     self._render_scene_frame(
@@ -1215,7 +1246,6 @@ class VideoEngine:
                             f"B-roll scene {idx} failed ({exc}) -> falling back to native."
                         )
                         rendered_broll = False
-
                 if not rendered_broll:
                     self._render_scene_frame(
                         sc["img"],
@@ -1292,7 +1322,6 @@ class VideoEngine:
                         str(sc["clip"]),
                     ]
                     subprocess.run(cmd, check=True, timeout=180)
-
             concat_txt = tmp_dir / "concat.txt"
             concat_txt.write_text(
                 "\n".join(f"file '{sc['clip'].as_posix()}'" for sc in scenes),
@@ -1321,7 +1350,6 @@ class VideoEngine:
                 check=True,
                 timeout=120,
             )
-
             actual_dur = self._probe_duration(raw_mp4)
             if strict_duration and actual_dur < target_dur - 0.15:
                 pad_extra = round(target_dur - actual_dur, 2)
@@ -1356,6 +1384,5 @@ class VideoEngine:
                     timeout=120,
                 )
                 return out_mp4, float(target_dur)
-
             raw_mp4.replace(out_mp4)
             return out_mp4, round(actual_dur, 1)

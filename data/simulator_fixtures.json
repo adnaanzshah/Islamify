@@ -1,0 +1,35 @@
+{
+  "gemini": {
+    "video_ideas": [
+      {
+        "theme": "Quiet gratitude at dawn",
+        "surah_hint": "Surah Ibrahim 14:7",
+        "intro_hook": "Every quiet morning is a gentle reminder to thank the One who sustains you."
+      },
+      {
+        "theme": "Ease accompanying hardship",
+        "surah_hint": "Surah Ash-Sharh 94:5-6",
+        "intro_hook": "Even when the path feels heavy, ease is already written alongside it."
+      }
+    ],
+    "broll_prompts": [
+      {
+        "name": "sim_dawn_courtyard",
+        "prompt": "Slow motion golden sunrise over quiet stone arches, no people, no text, vertical 9:16."
+      },
+      {
+        "name": "sim_calm_water",
+        "prompt": "Gentle ripples across a serene courtyard fountain at dusk, vertical 9:16."
+      }
+    ]
+  },
+  "youtube": {
+    "default_title": "Meaning of 1:1 | Surah Al-Fatihah #Shorts #islamify-ai",
+    "default_description": "Simulated Quran reminder upload.",
+    "default_tags": ["Shorts", "Quran", "Al-Fatihah", "islamify-ai"],
+    "default_playlist": "Surah Al-Fatihah — Islamify"
+  },
+  "kaggle": {
+    "default_prompt_name": "desert_dawn"
+  }
+}

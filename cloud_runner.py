@@ -1,12 +1,10 @@
 import argparse
 from datetime import datetime, timedelta, timezone
-import json
 from pathlib import Path
 import random
 import re
 import sys
 from typing import Any, Dict, List, Optional, Tuple
-
 from bots.base_bot import IST
 from bots.team import StudioOrchestrator
 from core.db_store import StudioDBStore
@@ -15,14 +13,12 @@ from core.storage_manager import DynamicStorageManager
 from core.video_engine import DYNAMIC_SPRITE_DIR
 
 BASE_DIR = Path(__file__).resolve().parent
-DATA_DIR = BASE_DIR / "data"
 CONFIG_FILE = BASE_DIR / "studio_config.txt"
 CHANNEL_FILE = BASE_DIR / "channel.txt"
-LAST_UPLOAD_FILE = DATA_DIR / "last_upload.json"
 MAX_SAFE_UPLOADS = 6
-MAX_PER_RUN = 3  # 2 daily runs x 3 = up to 6/day during catch-up
-MAX_CACHED_SPRITES = 60  # FIFO cap: pops oldest sprite only when exceeded
-SCHEDULE_AHEAD_DAYS = 7  # Target rolling buffer
+MAX_PER_RUN = 3
+MAX_CACHED_SPRITES = 60
+SCHEDULE_AHEAD_DAYS = 7
 
 CLAIM_FRIENDLY_RECITERS = [
     "ar.mahermuaiqly",
@@ -80,47 +76,6 @@ def is_content_safe(text: str) -> bool:
     return words.isdisjoint(SAFETY_BLOCKLIST)
 
 
-def format_publish_timing_ist(
-    publish_ist: Optional[datetime], mode: str, video_title: str = ""
-) -> str:
-    """Formats clear IST publishing details for studio_config.txt, last_upload.json, and Discord."""
-    title_part = f' — "{video_title.strip()}"' if video_title and video_title.strip() else ""
-    if mode == "schedule" and publish_ist is not None:
-        dt_ist = publish_ist.astimezone(IST)
-        day_str = dt_ist.strftime("%A, %d %b %Y")
-        time_str = dt_ist.strftime("%I:%M %p IST").lstrip("0")
-        return f"SCHEDULED for {day_str} at {time_str}{title_part}"
-
-    now_ist = datetime.now(timezone.utc).astimezone(IST)
-    now_day = now_ist.strftime("%A, %d %b %Y")
-    now_time = now_ist.strftime("%I:%M %p IST").lstrip("0")
-    return f"PUBLISHING NOW at {now_time} ({now_day}){title_part}"
-
-
-def save_last_upload_record(
-    title: str,
-    publish_ist: Optional[datetime],
-    mode: str,
-    url: str = "",
-) -> str:
-    """Persists latest upload/schedule details to data/last_upload.json and returns IST timing text."""
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    is_scheduled = mode == "schedule" and publish_ist is not None
-    publish_at_iso = publish_ist.astimezone(IST).isoformat() if is_scheduled else ""
-    timing_text = format_publish_timing_ist(publish_ist, mode, video_title=title)
-    payload = {
-        "title": title,
-        "publish_now": not is_scheduled,
-        "publish_mode": "schedule" if is_scheduled else mode,
-        "publish_at": publish_at_iso,
-        "publish_status_ist": timing_text,
-        "url": url,
-        "updated_utc": datetime.now(timezone.utc).isoformat(),
-    }
-    LAST_UPLOAD_FILE.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    return timing_text
-
-
 def prune_sprite_queue_fifo(
     db_store: StudioDBStore, max_keep: int = MAX_CACHED_SPRITES
 ) -> int:
@@ -132,7 +87,6 @@ def prune_sprite_queue_fifo(
     )
     if len(files) <= max_keep:
         return 0
-
     to_remove = files[: len(files) - max_keep]
     removed = 0
     for p in to_remove:
@@ -152,7 +106,6 @@ def prune_sprite_queue_fifo(
                 conn.close()
         except Exception:
             pass
-
     if removed:
         print(
             f"[cloud] Popped {removed} oldest sprite(s) from FIFO queue (cap={max_keep})."
@@ -163,9 +116,9 @@ def prune_sprite_queue_fifo(
 def build_daily_slots_ist(target_date_utc: datetime) -> List[datetime]:
     """
     Generate 3 daily publish times in IST for target_date, rounded to :00 or :30:
-- Slot 1: 10:00 AM – 01:30 PM IST
-- Slot 2: 02:00 PM – 05:30 PM IST
-- Slot 3: 06:00 PM – 09:30 PM IST
+    - Slot 1: 10:00 AM – 01:30 PM IST
+    - Slot 2: 02:00 PM – 05:30 PM IST
+    - Slot 3: 06:00 PM – 09:30 PM IST
     """
     target_ist = target_date_utc.astimezone(IST).replace(
         hour=0, minute=0, second=0, microsecond=0
@@ -202,7 +155,6 @@ def inspect_youtube_buffer(
 ) -> Dict[str, Any]:
     now_utc = datetime.now(timezone.utc)
     future_dates: List[datetime] = []
-
     try:
         cached = studio.sync_bot.sync_now() or {}
         for v in cached.get("videos", []) or []:
@@ -214,7 +166,6 @@ def inspect_youtube_buffer(
         print(
             f"[buffer] Channel sync fallback (treating queue as unknown/empty): {exc}"
         )
-
     if not future_dates:
         yt = (
             getattr(studio.youtube_api, "service", None)
@@ -255,7 +206,6 @@ def inspect_youtube_buffer(
                                 future_dates.append(dt)
             except Exception as exc:
                 print(f"[buffer] Direct YouTube schedule check skipped: {exc}")
-
     scheduled_count = len(future_dates)
     if future_dates:
         furthest_utc = max(future_dates)
@@ -267,7 +217,6 @@ def inspect_youtube_buffer(
         furthest_utc = None
         buffer_days = 0.0
         next_start_utc = now_utc + timedelta(hours=2)
-
     if buffer_days < 3.0:
         recommended = min(max_per_day, max(steady_per_day, catchup_per_day))
         mode_label = f"catch-up {recommended}/day"
@@ -278,7 +227,6 @@ def inspect_youtube_buffer(
     else:
         recommended = min(max_per_day, steady_per_day)
         mode_label = f"steady {recommended}/day"
-
     summary = f"{scheduled_count} scheduled ahead ({buffer_days}d / {target_buffer_days}d target) -> {mode_label}"
     return {
         "scheduled_count": scheduled_count,
@@ -405,12 +353,8 @@ def read_config() -> Dict[str, Any]:
         "SERIES_RECITER": "",
         "SLOT_INDEX_TODAY": 0,
     }
-
-    # 1. Load runtime state from studio_config.txt
     _apply_kv_file(CONFIG_FILE, cfg)
-    # 2. Override branding & target settings from channel.txt (single source of truth per channel)
     _apply_kv_file(CHANNEL_FILE, cfg)
-
     if cfg["TODAY_DATE_UTC"] != today_utc:
         print(
             f"[cloud] New UTC day ({today_utc}) — resetting UPLOADED_TODAY & SLOT_INDEX_TODAY to 0."
@@ -418,7 +362,6 @@ def read_config() -> Dict[str, Any]:
         cfg["TODAY_DATE_UTC"] = today_utc
         cfg["UPLOADED_TODAY"] = 0
         cfg["SLOT_INDEX_TODAY"] = 0
-
     return cfg
 
 
@@ -431,13 +374,11 @@ def write_status_to_config(
     storage_manager: DynamicStorageManager,
     buffer_status: str = "",
     daily_note: str = "",
-    last_publish_status: str = "",
 ) -> None:
     now_utc = datetime.now(timezone.utc).strftime("%d/%m/%y %H:%M:%S UTC")
     snap = storage_manager.snapshot()
     rl = rl_manager.status()
     weekly = rl.get("weekly", {})
-
     sprites_count = (
         len(list(DYNAMIC_SPRITE_DIR.glob("sprite_*.png")))
         if DYNAMIC_SPRITE_DIR.exists()
@@ -449,12 +390,9 @@ def write_status_to_config(
     ideas_count = db_store.count_content_ideas()
     daily_cap = min(MAX_SAFE_UPLOADS, cfg["UPLOADS_PER_DAY"])
     remaining = max(0, daily_cap - cfg["UPLOADED_TODAY"])
-
     s_num, s_name, s_total = db_store.get_surah_by_seq(cfg["SERIES_INDEX"])
     surah_total_catalog = db_store.get_surah_catalog_count()
     note_val = daily_note.strip() if daily_note else ""
-    publish_status_val = last_publish_status.strip() if last_publish_status else "N/A"
-
     content = (
         "# ==============================================================================\n"
         "# ISLAMIFY STUDIO — CLOUD CONTROL & LIVE STATUS\n"
@@ -489,7 +427,6 @@ def write_status_to_config(
         f"LAST_RUN_UTC={now_utc}\n"
         f"LAST_RESULT={last_result}\n"
         f"LAST_UPLOADED_VIDEO={last_video}\n"
-        f"LAST_PUBLISH_STATUS={publish_status_val}\n"
         f"REMAINING_TODAY={remaining}\n"
         f"BUFFER_STATUS={buffer_status or 'N/A'}\n"
         f"SERIES_PROGRESS=Surah {s_num} ({s_name}) Ayah {cfg['SERIES_NEXT_AYAH']}/{s_total} [Catalog: {surah_total_catalog} Surahs] | Reciter: {cfg['SERIES_RECITER'] or 'auto'}\n"
@@ -520,7 +457,6 @@ def run_previous_run_audits(studio: StudioOrchestrator, db_store: StudioDBStore)
     )
     if not has_helper and yt is None:
         return ""
-
     for item in due:
         vid, reciter, title = item["video_id"], item["reciter"], item["title"]
         try:
@@ -547,7 +483,6 @@ def run_previous_run_audits(studio: StudioOrchestrator, db_store: StudioDBStore)
                 blocked = (cd_obj.get("regionRestriction") or {}).get("blocked")
                 if blocked:
                     reasons.append(f"regionBlocked={len(blocked)} regions")
-
             if reasons:
                 reason_str = "; ".join(reasons)
                 db_store.resolve_upload_audit(
@@ -563,7 +498,6 @@ def run_previous_run_audits(studio: StudioOrchestrator, db_store: StudioDBStore)
                 print(f"[audit] CLEAN: {vid} ({reciter})")
         except Exception as exc:
             print(f"[audit] Check skipped for {vid}: {exc}", file=sys.stderr)
-
     return " | ".join(notes)
 
 
@@ -588,19 +522,17 @@ def _build_pillar_item(
         for r in db_store.get_recent_render_history(limit=12)
         if r.get("surah_ref")
     }
-
     if pillar == "series":
         if not cfg.get("SERIES_RECITER") or cfg["SERIES_RECITER"] not in pool:
             cfg["SERIES_RECITER"] = _pick_reciter_from_pool(pool)
         locked_reciter = cfg["SERIES_RECITER"]
-
         total_surahs = db_store.get_surah_catalog_count()
         s_num, s_name, s_total = db_store.get_surah_by_seq(cfg["SERIES_INDEX"])
         ayah_num = cfg["SERIES_NEXT_AYAH"]
-
         if ayah_num > s_total:
             ayahs = studio.scout_bot.fetch_batch(s_num, 1, s_total) or []
-            combined_ar = " ".join(a.get("arabic", "") for a in ayahs[:4])
+            # Keep on-screen Arabic strictly matched to audio_2 (surah:1) so text & recitation align
+            combined_ar = ayahs[0]["arabic"] if ayahs else ""
             combined_en = f"Complete Surah {s_name} ({s_num}) reminder: " + " ".join(
                 a.get("english", "") for a in ayahs[:3]
             )
@@ -609,7 +541,7 @@ def _build_pillar_item(
                 "ayah": 1,
                 "reference": f"{s_num}:1-{s_total}",
                 "surah_name": s_name,
-                "arabic": combined_ar or (ayahs[0]["arabic"] if ayahs else ""),
+                "arabic": combined_ar,
                 "english": combined_en[:320],
                 "transliteration": f"Full Surah {s_name} Summary ({s_total} Verses)",
             }
@@ -630,7 +562,6 @@ def _build_pillar_item(
                 post_caption,
                 locked_reciter,
             )
-
         fetched = studio.scout_bot.fetch_batch(s_num, ayah_num, 1)
         if fetched and is_content_safe(fetched[0].get("english", "")):
             cfg["SERIES_NEXT_AYAH"] = ayah_num + 1
@@ -643,13 +574,11 @@ def _build_pillar_item(
                 locked_reciter,
             )
         cfg["SERIES_NEXT_AYAH"] = ayah_num + 1
-
     db_ideas = db_store.get_ideas_for_pillar(pillar, exclude_refs=recent_refs, limit=25)
     if not db_ideas:
         db_ideas = db_store.get_ideas_for_pillar(
             "x_ai", exclude_refs=recent_refs, limit=25
         )
-
     random.shuffle(db_ideas)
     for idea in db_ideas:
         s_num, a_num = idea["surah"], idea["ayah"]
@@ -671,7 +600,6 @@ def _build_pillar_item(
                     random.choice(pool),
                 )
             return data, "", False, "", random.choice(pool)
-
     total_surahs = db_store.get_surah_catalog_count()
     for _ in range(12):
         s_num, _, s_total = db_store.get_surah_by_seq(
@@ -685,7 +613,6 @@ def _build_pillar_item(
         if fetched and is_content_safe(fetched[0].get("english", "")):
             fetched[0].setdefault("reference", ref_key)
             return fetched[0], "", False, "", random.choice(pool)
-
     fetched = studio.scout_bot.fetch_batch(1, 1, 1)
     fetched[0].setdefault("reference", "1:1")
     return fetched[0], "", False, "", random.choice(pool)
@@ -698,20 +625,16 @@ def run_cloud_batch(
     db_store = StudioDBStore()
     rl_manager = WeeklyRLModelManager()
     storage_manager = DynamicStorageManager(total_budget_mb=1024.0)
-
     channel_name = cfg["CHANNEL_NAME"]
     channel_handle = cfg["CHANNEL_HANDLE"]
     reciter_pool = _get_reciter_pool(cfg)
-
     prune_sprite_queue_fifo(db_store, max_keep=MAX_CACHED_SPRITES)
-
     should_upload = (
         bool(cfg.get("UPLOAD_TO_YOUTUBE", True))
         and not dry_run
         and not bool(cfg.get("DEBUG_MODE"))
     )
     is_local_only = not should_upload
-
     studio = StudioOrchestrator()
     buffer_info = inspect_youtube_buffer(
         studio=studio,
@@ -722,7 +645,6 @@ def run_cloud_batch(
     )
     buffer_status = buffer_info["summary"]
     print(f"[buffer:{channel_handle}] {buffer_status}")
-
     if override_count >= 0:
         daily_target = min(MAX_SAFE_UPLOADS, override_count)
     elif cfg.get("DYNAMIC_BUFFER", True):
@@ -730,7 +652,6 @@ def run_cloud_batch(
         cfg["UPLOADS_PER_DAY"] = daily_target
     else:
         daily_target = min(MAX_SAFE_UPLOADS, cfg["UPLOADS_PER_DAY"])
-
     if force_run:
         print(
             f"[cloud:{channel_handle}] FORCE_RUN=true — running 1 video now (upload={should_upload})."
@@ -745,13 +666,11 @@ def run_cloud_batch(
                 cfg, msg, "None", db_store, rl_manager, storage_manager, buffer_status
             )
             return
-
         if override_count >= 0:
             count = min(daily_target, MAX_PER_RUN)
         else:
             remaining_today = max(0, daily_target - cfg["UPLOADED_TODAY"])
             count = min(remaining_today, MAX_PER_RUN)
-
         if count <= 0:
             msg = f"Daily quota reached ({cfg['UPLOADED_TODAY']}/{daily_target} today)"
             print(f"[cloud:{channel_handle}] {msg}.")
@@ -765,19 +684,15 @@ def run_cloud_batch(
                 buffer_status,
             )
             return
-
     mode = cfg["UPLOAD_MODE"]
     duration = cfg["TARGET_DURATION_SEC"]
     ahead_days = cfg["TARGET_BUFFER_DAYS"]
-
     audit_note = run_previous_run_audits(studio, db_store) if should_upload else ""
     active_reciters = db_store.get_active_reciters(reciter_pool)
-
     rl_status = rl_manager.status()
     rl_pattern = rl_status.get("golden", {}).get("best_pattern", "")
     rl_avoid_pattern = rl_status.get("golden", {}).get("avoid_pattern", "")
     rl_winning_tags: List[str] = rl_status.get("winning_tags", []) or []
-
     if rl_manager.should_auto_train_thursday():
         print(
             f"[cloud:{channel_handle}] Thursday detected — running weekly X AI refresh..."
@@ -791,17 +706,14 @@ def run_cloud_batch(
             manual=False,
             on_niche_saved=db_store.upsert_niche_videos,
         )
-
     ai_topics = db_store.get_topic_dictionary(limit=30)
     added_ideas = sync_x_ai_ideas_to_db(db_store, ai_topics)
     if added_ideas:
         print(
             f"[cloud:{channel_handle}] X AI content_ideas pool ready: {added_ideas} total idea(s) in SQLite."
         )
-
     pillars = ["series", "x_ai", "sunnah"]
     random.shuffle(pillars)
-
     base_schedule_utc = buffer_info["next_start_utc"]
     slots_pool: List[datetime] = []
     for day_offset in range(0, 4):
@@ -814,35 +726,28 @@ def run_cloud_batch(
         future_slots = build_daily_slots_ist(
             datetime.now(timezone.utc) + timedelta(days=1)
         )
-
     uploaded_ok = 0
     last_video = "None"
-    last_publish_status = "N/A"
     last_result = "Starting..."
     last_error = ""
     daily_note = audit_note
-
     try:
         for idx in range(count):
             pillar = pillars[(cfg["SLOT_INDEX_TODAY"] + idx) % len(pillars)]
             publish_ist = (
                 future_slots[idx % len(future_slots)] if mode == "schedule" else None
             )
-
             ayah_data, custom_title, is_summary, post_caption, reciter = (
                 _build_pillar_item(pillar, cfg, studio, active_reciters, db_store)
             )
             if post_caption:
                 daily_note = f"{daily_note} | {post_caption}".strip(" |")
-
             surah, ayah = ayah_data["surah"], ayah_data["ayah"]
             ayah_data.setdefault("reference", f"{surah}:{ayah}")
-
             print(
                 f"[cloud:{channel_handle}] [{idx + 1}/{count} | Pillar={pillar} | Reciter={reciter} | Today {cfg['UPLOADED_TODAY']}/{daily_target}] "
                 f"Surah {surah}:{ayah} -> target {publish_ist.strftime('%d/%m %I:%M %p IST') if publish_ist else mode}"
             )
-
             script = studio.script_bot.build_script(ayah_data, duration=duration)
             seo_meta = studio.seo_bot.optimize(
                 ayah_data,
@@ -852,7 +757,6 @@ def run_cloud_batch(
                 rl_avoid_pattern=rl_avoid_pattern,
                 rl_winning_tags=rl_winning_tags,
             )
-
             target_dur = 28 if is_summary else duration
             out_path, dur = studio.video_engine.render_video(
                 ayah_data=ayah_data,
@@ -876,10 +780,8 @@ def run_cloud_batch(
             print(
                 f"[cloud:{channel_handle}] Rendered {out_path.name} ({dur}s) | Reciter: {reciter} | {seo_meta['title']}"
             )
-
             if is_local_only:
                 last_video = f"[LOCAL] {out_path.name} | {seo_meta['title']}"
-                last_publish_status = f"LOCAL ONLY ({out_path.name})"
                 uploaded_ok += 1
                 last_result = f"Completed {uploaded_ok}/{count} (UPLOAD_TO_YOUTUBE=false — saved locally)"
                 write_status_to_config(
@@ -891,10 +793,8 @@ def run_cloud_batch(
                     storage_manager,
                     buffer_status,
                     daily_note,
-                    last_publish_status,
                 )
                 continue
-
             playlist_name = (
                 f"Daily Sunnah — {channel_name}"
                 if pillar == "sunnah"
@@ -914,14 +814,6 @@ def run_cloud_batch(
                 cfg["UPLOADED_TODAY"] += 1
                 cfg["SLOT_INDEX_TODAY"] += 1
                 last_video = seo_meta["title"]
-                video_url = str(res.get("url", "") or "")
-                last_publish_status = save_last_upload_record(
-                    title=seo_meta["title"],
-                    publish_ist=publish_ist,
-                    mode=mode,
-                    url=video_url,
-                )
-
                 video_id = res.get("id") or res.get("video_id") or ""
                 if video_id:
                     db_store.log_upload_audit(
@@ -932,15 +824,12 @@ def run_cloud_batch(
                         tags=seo_meta["tags"],
                         delay_hours=0,
                     )
-
                 when_str = (
-                    publish_ist.strftime("%A, %d %b %Y at %I:%M %p IST").lstrip("0")
-                    if (mode == "schedule" and publish_ist)
-                    else "PUBLISHING NOW"
+                    publish_ist.strftime("%d/%m %I:%M %p IST") if publish_ist else mode
                 )
                 last_result = f"Uploaded {uploaded_ok}/{count} ({pillar} -> {when_str} | {cfg['UPLOADED_TODAY']}/{daily_target} today)"
                 print(
-                    f"[cloud:{channel_handle}] Uploaded OK -> {video_url} ({last_publish_status})"
+                    f"[cloud:{channel_handle}] Uploaded OK -> {res.get('url', '')} ({when_str})"
                 )
                 try:
                     out_path.unlink()
@@ -955,7 +844,6 @@ def run_cloud_batch(
                     storage_manager,
                     buffer_status,
                     daily_note,
-                    last_publish_status,
                 )
             else:
                 last_error = str(res.get("error", "Unknown upload error"))
@@ -970,9 +858,7 @@ def run_cloud_batch(
                     storage_manager,
                     buffer_status,
                     daily_note,
-                    last_publish_status,
                 )
-
         force_tag = " [FORCED]" if force_run else ""
         if last_error and uploaded_ok < count:
             last_result = f"Completed {uploaded_ok}/{count} this run{force_tag} | ERROR: {last_error[:180]}"
@@ -989,7 +875,6 @@ def run_cloud_batch(
             storage_manager,
             buffer_status,
             daily_note,
-            last_publish_status,
         )
         print(f"[cloud:{channel_handle}] Updated studio_config.txt -> {last_result}")
 
