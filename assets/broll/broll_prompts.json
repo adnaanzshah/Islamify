@@ -114,5 +114,19 @@
     "source": "gemini",
     "used": false,
     "created_utc": "2026-12-14T23:10:26.459996+00:00"
+  },
+  {
+    "name": "starry_night_desert_oasis",
+    "prompt": "Cinematic vertical 9:16 slow-motion shot of a serene desert oasis under a vast starry night sky with the Milky Way, gentle ripples on a still natural spring water pool reflecting the stars, peaceful ambient lighting, hyper-realistic, 8k resolution, no people, no text.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-15T08:51:20.572185+00:00"
+  },
+  {
+    "name": "sunlit_bamboo_forest_mist",
+    "prompt": "Cinematic vertical 9:16 slow-motion shot of tall green bamboo stalks gently swaying in a misty morning fog, soft golden sunbeams filtering through the leaves, tranquil and calming atmosphere, hyper-realistic, 8k resolution, no people, no text.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-15T08:51:20.572185+00:00"
   }
 ]
