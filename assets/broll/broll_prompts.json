@@ -142,5 +142,19 @@
     "source": "gemini",
     "used": false,
     "created_utc": "2026-12-16T01:27:32.248427+00:00"
+  },
+  {
+    "name": "golden_hour_dome_shadows",
+    "prompt": "Vertical 9:16 cinematic slow motion shot of gentle sunlight casting soft, moving shadows through traditional geometric mosque archways, dust motes floating in warm light, entirely devoid of people or text, peaceful ambient atmosphere.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-16T05:09:17.902718+00:00"
+  },
+  {
+    "name": "snow_kissed_pine_mist",
+    "prompt": "Vertical 9:16 slow motion ambient video of a serene pine branch lightly covered in fresh snow with gentle mist drifting through the background, no text, no people, hyper-realistic, tranquil and meditative.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-16T05:09:17.902718+00:00"
   }
 ]
