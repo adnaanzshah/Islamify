@@ -128,5 +128,19 @@
     "source": "gemini",
     "used": false,
     "created_utc": "2026-12-15T08:51:20.572185+00:00"
+  },
+  {
+    "name": "rain_drops_banana_leaf",
+    "prompt": "Cinematic vertical 9:16 macro shot of gentle raindrops falling onto a large green tropical leaf, creating soft ripples, overcast diffused daylight, slow motion, hyper-realistic, peaceful ambient nature, no people, no text.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-16T01:27:32.248427+00:00"
+  },
+  {
+    "name": "crescent_moon_moving_clouds",
+    "prompt": "Cinematic vertical 9:16 shot of a glowing crescent moon softly drifting behind slow-moving wispy clouds in a deep twilight indigo sky, serene night atmosphere, gentle ebb and flow, slow motion, no people, no text.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-16T01:27:32.248427+00:00"
   }
 ]

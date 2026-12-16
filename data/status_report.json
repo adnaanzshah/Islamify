@@ -1,11 +1,11 @@
 {
-  "last_updated_utc": "2026-12-15 08:51 UTC",
+  "last_updated_utc": "2026-12-16 01:27 UTC",
   "sections": {
     "gemini": {
       "status": "OK",
       "summary": "+2 ideas, +2 B-roll prompts",
       "note": "",
-      "updated_utc": "2026-12-15 08:51 UTC"
+      "updated_utc": "2026-12-16 01:27 UTC"
     },
     "kaggle": {
       "status": "OK",
@@ -21,9 +21,9 @@
     }
   },
   "buffer": {
-    "ideas_total": 16,
-    "prompts_total": 19,
-    "prompts_unused": 19,
+    "ideas_total": 18,
+    "prompts_total": 21,
+    "prompts_unused": 21,
     "next_queued": [
       "desert_dawn",
       "night_stars",
