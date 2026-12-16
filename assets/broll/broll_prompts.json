@@ -1,17 +1,5 @@
 [
   {
-    "name": "night_stars",
-    "prompt": "Calm deep midnight blue starry night sky over dark dunes, subtle twinkling stars, slow drift, vertical 9:16, serene minimal, no text, no people",
-    "source": "seed",
-    "used": false
-  },
-  {
-    "name": "lantern_bokeh",
-    "prompt": "Warm glowing golden brass lantern bokeh softly floating in a dark serene room, slow motion, vertical 9:16, no text, no people",
-    "source": "seed",
-    "used": false
-  },
-  {
     "name": "gentle_rain_window",
     "prompt": "Cinematic slow motion vertical 9:16 view of soft raindrops gently sliding down a clean glass window, blurred warm bokeh lights of a distant city at dusk, peaceful and serene atmosphere, photorealistic, no people, no text.",
     "source": "gemini",
@@ -164,5 +152,19 @@
     "source": "gemini",
     "used": false,
     "created_utc": "2026-12-16T16:15:18.932190+00:00"
+  },
+  {
+    "name": "courtyard_water_ripple",
+    "prompt": "Cinematic vertical 9:16 macro slow motion shot of gentle ripples forming in a still stone courtyard fountain reflecting soft morning light, hyper-realistic, peaceful ambient nature, no people, no text.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-16T20:23:45.426655+00:00"
+  },
+  {
+    "name": "archway_sunbeam_dust",
+    "prompt": "Cinematic vertical 9:16 slow motion shot of a warm sunbeam filtering through traditional Islamic geometric archways, illuminating floating dust motes in an empty serene corridor, tranquil, no faces, no text.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-16T20:23:45.426655+00:00"
   }
 ]
