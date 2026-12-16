@@ -1,11 +1,5 @@
 [
   {
-    "name": "desert_dawn",
-    "prompt": "Serene golden hour sunrise over calm smooth desert sand dunes, slow gentle wind drift, vertical 9:16, peaceful minimal, no text, no people",
-    "source": "seed",
-    "used": false
-  },
-  {
     "name": "night_stars",
     "prompt": "Calm deep midnight blue starry night sky over dark dunes, subtle twinkling stars, slow drift, vertical 9:16, serene minimal, no text, no people",
     "source": "seed",
@@ -156,5 +150,19 @@
     "source": "gemini",
     "used": false,
     "created_utc": "2026-12-16T05:09:17.902718+00:00"
+  },
+  {
+    "name": "gentle_waves_lapping_shore",
+    "prompt": "Cinematic vertical 9:16 slow motion shot of gentle, crystal-clear water waves softly lapping against smooth river stones at dawn, soft golden morning haze, peaceful ambient lighting, photorealistic, serene atmosphere, no people, no faces, no text.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-16T16:15:18.932190+00:00"
+  },
+  {
+    "name": "wind_swept_lavender_field",
+    "prompt": "Cinematic vertical 9:16 slow motion shot of a vast field of blooming lavender swaying gracefully in a slow, gentle breeze under a soft pastel twilight sky, tranquil and serene mood, photorealistic, no people, no faces, no text.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-16T16:15:18.932190+00:00"
   }
 ]
