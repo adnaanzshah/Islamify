@@ -1,19 +1,5 @@
 [
   {
-    "name": "gentle_rain_window",
-    "prompt": "Cinematic slow motion vertical 9:16 view of soft raindrops gently sliding down a clean glass window, blurred warm bokeh lights of a distant city at dusk, peaceful and serene atmosphere, photorealistic, no people, no text.",
-    "source": "gemini",
-    "used": false,
-    "created_utc": "2026-12-13T09:56:13.131253+00:00"
-  },
-  {
-    "name": "golden_hour_dunes",
-    "prompt": "Cinematic slow motion vertical 9:16 drone shot of serene desert sand dunes rippling softly in the warm, golden light of sunrise, dust motes floating in the peaceful air, hyper-realistic, no people, no text.",
-    "source": "gemini",
-    "used": false,
-    "created_utc": "2026-12-13T09:56:13.131253+00:00"
-  },
-  {
     "name": "golden_hour_waves",
     "prompt": "Cinematic vertical 9:16 slow motion shot of gentle turquoise ocean waves softly rolling onto pristine white sand, warm golden hour sun reflections on the water surface, serene atmosphere, highly detailed, no people, no text.",
     "source": "gemini",
@@ -166,5 +152,19 @@
     "source": "gemini",
     "used": false,
     "created_utc": "2026-12-16T20:23:45.426655+00:00"
+  },
+  {
+    "name": "ancient_olive_branch_sunset",
+    "prompt": "Cinematic slow motion vertical 9:16 shot of ancient olive tree leaves gently swaying in a warm golden sunset breeze, soft cinematic lighting, peaceful ambient nature, hyper-realistic, no people, no text.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-17T11:51:13.083645+00:00"
+  },
+  {
+    "name": "misty_mountain_pine_stream",
+    "prompt": "Cinematic slow motion vertical 9:16 shot of a clear crystal stream flowing gently over smooth river stones through a misty evergreen mountain valley, soft morning light, tranquil atmosphere, hyper-realistic, no people, no text.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-17T11:51:13.083645+00:00"
   }
 ]
