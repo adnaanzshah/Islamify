@@ -1,19 +1,5 @@
 [
   {
-    "name": "golden_hour_waves",
-    "prompt": "Cinematic vertical 9:16 slow motion shot of gentle turquoise ocean waves softly rolling onto pristine white sand, warm golden hour sun reflections on the water surface, serene atmosphere, highly detailed, no people, no text.",
-    "source": "gemini",
-    "used": false,
-    "created_utc": "2026-12-13T10:00:49.551767+00:00"
-  },
-  {
-    "name": "ocean_waves_sunset",
-    "prompt": "Cinematic vertical 9:16 slow motion of calm turquoise ocean waves softly washing onto a pristine golden sand beach, serene golden hour sunset reflecting on the water, tranquil atmosphere, no people, 4k",
-    "source": "gemini",
-    "used": false,
-    "created_utc": "2026-12-13T10:04:18.379300+00:00"
-  },
-  {
     "name": "misty_pine_forest",
     "prompt": "Cinematic vertical 9:16 slow motion shot of tall pine trees emerging through soft morning mist, gentle sunlight filtering through the canopy, peaceful atmospheric nature, extremely serene, no people, no text, photorealistic.",
     "source": "gemini",
@@ -166,5 +152,19 @@
     "source": "gemini",
     "used": false,
     "created_utc": "2026-12-17T11:51:13.083645+00:00"
+  },
+  {
+    "name": "lantern_glow_stone_wall",
+    "prompt": "Cinematic vertical 9:16 macro shot of a traditional brass lantern casting a warm, flickering amber glow against a textured ancient stone wall, dust motes drifting slowly in a tranquil beam of light, slow motion, hyper-realistic, ambient spiritual atmosphere, no people, no text",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-17T17:17:10.518292+00:00"
+  },
+  {
+    "name": "rippling_stream_smooth_stones",
+    "prompt": "Cinematic vertical 9:16 overhead shot of crystal-clear water gently flowing over moss-covered river stones in a shaded forest brook, delicate ripples catching soft diffused daylight, slow motion, serene and meditative ambiance, no people, no text",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-17T17:17:10.518292+00:00"
   }
 ]
