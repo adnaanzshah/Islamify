@@ -1,19 +1,5 @@
 [
   {
-    "name": "misty_pine_forest",
-    "prompt": "Cinematic vertical 9:16 slow motion shot of tall pine trees emerging through soft morning mist, gentle sunlight filtering through the canopy, peaceful atmospheric nature, extremely serene, no people, no text, photorealistic.",
-    "source": "gemini",
-    "used": false,
-    "created_utc": "2026-12-13T10:11:18.831851+00:00"
-  },
-  {
-    "name": "courtyard_water_ripples",
-    "prompt": "Cinematic vertical 9:16 slow motion shot of crystal clear water gently rippling in a traditional stone fountain, soft ambient daylight reflecting on wet marble surfaces, tranquil and meditative, no people, no text, photorealistic.",
-    "source": "gemini",
-    "used": false,
-    "created_utc": "2026-12-13T10:11:18.831851+00:00"
-  },
-  {
     "name": "ancient_mosque_arches",
     "prompt": "Cinematic vertical 9:16 slow motion of sunlight filtering through magnificent geometric stone arches in an ancient courtyard, serene dust motes floating gently in the calm air, hyper-realistic, peaceful atmosphere, no people, no faces, no text.",
     "source": "gemini",
@@ -166,5 +152,19 @@
     "source": "gemini",
     "used": false,
     "created_utc": "2026-12-17T17:17:10.518292+00:00"
+  },
+  {
+    "name": "gentle_rain_window_glass",
+    "prompt": "Cinematic vertical 9:16 slow motion shot of soft raindrops sliding down a clear traditional glass pane, blurred serene green garden background, warm ambient lighting, no text, no people, peaceful atmosphere, high detail.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-18T11:32:18.807545+00:00"
+  },
+  {
+    "name": "misty_pine_mountain_horizon",
+    "prompt": "Cinematic vertical 9:16 slow motion drone shot drifting slowly over a quiet mountain range covered in dense pine trees and gentle morning mist, soft golden sunlight breaking through clouds, no text, no people, highly serene.",
+    "source": "gemini",
+    "used": false,
+    "created_utc": "2026-12-18T11:32:18.807545+00:00"
   }
 ]

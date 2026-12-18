@@ -1,11 +1,11 @@
 {
-  "last_updated_utc": "2026-12-17 17:17 UTC",
+  "last_updated_utc": "2026-12-18 11:32 UTC",
   "sections": {
     "gemini": {
       "status": "OK",
       "summary": "+2 ideas, +2 B-roll prompts",
       "note": "",
-      "updated_utc": "2026-12-17 17:17 UTC"
+      "updated_utc": "2026-12-18 11:32 UTC"
     },
     "kaggle": {
       "status": "OK",
@@ -21,20 +21,20 @@
     }
   },
   "buffer": {
-    "ideas_total": 28,
+    "ideas_total": 30,
     "prompts_total": 24,
     "prompts_unused": 24,
     "next_queued": [
-      "misty_pine_forest",
-      "courtyard_water_ripples",
       "ancient_mosque_arches",
       "misty_olive_grove",
       "flowing_mountain_creek",
-      "candlelight_stone_alcove"
+      "candlelight_stone_alcove",
+      "sunlit_palm_shadows",
+      "floating_cloud_horizon"
     ]
   },
   "quotas": {
-    "summary_line": "YouTube API=0.0% (0/10000) | GitHub Actions=0.0% (0.0/2000) | Kaggle GPU=1.0% (17.9/1800) | Discord=0.0% (0/500) | Gemini API=10.0% (2/20)",
+    "summary_line": "YouTube API=0.0% (0/10000) | GitHub Actions=0.0% (0.0/2000) | Kaggle GPU=1.0% (17.9/1800) | Discord=0.0% (0/500) | Gemini API=5.0% (1/20)",
     "emergency": false,
     "alert_line": "OK (all under 75% soft cap)"
   },
