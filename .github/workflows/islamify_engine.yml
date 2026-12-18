@@ -198,7 +198,10 @@ jobs:
           fi
           export STATUS_ICON="✅"
           export STATUS_TEXT="SUCCESS"
-          if [ "${{ steps.runner.outcome }}" != "success" ] || [ "${{ job.status }}" != "success" ]; then
+          if [ "${{ steps.runner.outcome }}" != "success" ]; then
+            export STATUS_ICON="❌"
+            export STATUS_TEXT="FAILED (no new upload — showing last saved state)"
+          fi
             export STATUS_ICON="❌"
             export STATUS_TEXT="FAILED (no new upload — showing last saved state)"
           fi
