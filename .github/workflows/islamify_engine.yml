@@ -122,6 +122,7 @@ jobs:
         working-directory: engine
         env:
           PYTHONPATH: ${{ github.workspace }}/omnicreator-engine
+          OMNICREATOR_WORKSPACE: ${{ github.workspace }}/engine
         run: |
           set -e
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
@@ -137,7 +138,7 @@ jobs:
           if [ "${{ inputs.force_run }}" = "true" ]; then
             FORCE_FLAG="--force"
           fi
-          echo "[trace] cloud_runner -> engine/cloud_runner.py (count=$COUNT_ARG, force=${{ inputs.force_run }})"
+          echo "[trace] cloud_runner -> engine/cloud_runner.py (workspace=$OMNICREATOR_WORKSPACE, count=$COUNT_ARG, force=${{ inputs.force_run }})"
           .venv/bin/python cloud_runner.py --count "$COUNT_ARG" $FORCE_FLAG
           echo "status=OK" >> "$GITHUB_OUTPUT"
           echo "summary=${CHANNEL_NAME:-Islamify} (${CHANNEL_HANDLE:-}) completed cycle" >> "$GITHUB_OUTPUT"
