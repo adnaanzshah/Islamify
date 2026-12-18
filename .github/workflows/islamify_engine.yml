@@ -21,9 +21,9 @@ on:
   workflow_dispatch:
     inputs:
       count:
-        description: "Number of items to process (-1 for default)"
+        description: "Videos to upload this run ('auto' uses dynamic buffer, or enter 1-6)"
         required: false
-        default: "-1"
+        default: auto
       force_run:
         description: "Force run even if daily cap reached"
         required: false
