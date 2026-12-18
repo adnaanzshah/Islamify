@@ -196,9 +196,9 @@ jobs:
           fi
           export STATUS_ICON="✅"
           export STATUS_TEXT="SUCCESS"
-          if [ "${{ job.status }}" != "success" ]; then
+          if [ "${{ steps.runner.outcome }}" != "success" ] || [ "${{ job.status }}" != "success" ]; then
             export STATUS_ICON="❌"
-            export STATUS_TEXT="FAILED"
+            export STATUS_TEXT="FAILED (no new upload — showing last saved state)"
           fi
           export BODY=$(awk '/^\[LIVE_STATUS\]/{flag=1;next} flag' engine/studio_config.txt 2>/dev/null | head -n 30)
           PAYLOAD=$(python3 - << 'PY'
