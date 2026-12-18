@@ -831,10 +831,11 @@ def run_cloud_batch(
                 print(
                     f"[cloud:{channel_handle}] Uploaded OK -> {res.get('url', '')} ({when_str})"
                 )
-                try:
-                    out_path.unlink()
-                except OSError:
-                    pass
+                # Keep rendered MP4 for GitHub Actions Artifact verification (runner is ephemeral)
+                # try:
+                #     out_path.unlink()
+                # except OSError:
+                #     pass
                 write_status_to_config(
                     cfg,
                     last_result,
