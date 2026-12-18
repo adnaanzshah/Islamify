@@ -374,7 +374,13 @@ def write_status_to_config(
     storage_manager: DynamicStorageManager,
     buffer_status: str = "",
     daily_note: str = "",
+    last_scheduled_ist: str = "",
+    last_video_url: str = "",
+    last_reciter: str = "",
+    last_duration_sec: str = "",
+    last_pillar: str = "",
 ) -> None:
+
     now_utc = datetime.now(timezone.utc).strftime("%d/%m/%y %H:%M:%S UTC")
     snap = storage_manager.snapshot()
     rl = rl_manager.status()
