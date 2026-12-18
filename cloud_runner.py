@@ -1,9 +1,11 @@
 import argparse
 from datetime import datetime, timedelta, timezone
+import json
 from pathlib import Path
 import random
 import re
 import sys
+import time
 from typing import Any, Dict, List, Optional, Tuple
 from bots.base_bot import IST
 from bots.team import StudioOrchestrator
@@ -15,6 +17,7 @@ from core.video_engine import DYNAMIC_SPRITE_DIR
 BASE_DIR = Path(__file__).resolve().parent
 CONFIG_FILE = BASE_DIR / "studio_config.txt"
 CHANNEL_FILE = BASE_DIR / "channel.txt"
+LAST_UPLOAD_JSON = BASE_DIR / "data" / "last_upload.json"
 MAX_SAFE_UPLOADS = 6
 MAX_PER_RUN = 3
 MAX_CACHED_SPRITES = 60
@@ -115,7 +118,7 @@ def prune_sprite_queue_fifo(
 
 def build_daily_slots_ist(target_date_utc: datetime) -> List[datetime]:
     """
-    Generate 3 daily publish times in IST for target_date, rounded to :00 or :30:
+        Generate 3 daily publish times in IST for target_date, rounded to :00 or :30:
     - Slot 1: 10:00 AM – 01:30 PM IST
     - Slot 2: 02:00 PM – 05:30 PM IST
     - Slot 3: 06:00 PM – 09:30 PM IST
@@ -379,6 +382,8 @@ def write_status_to_config(
     last_reciter: str = "",
     last_duration_sec: str = "",
     last_pillar: str = "",
+    last_run_elapsed_sec: str = "",
+    last_voice: str = "",
 ) -> None:
 
     now_utc = datetime.now(timezone.utc).strftime("%d/%m/%y %H:%M:%S UTC")
@@ -433,6 +438,12 @@ def write_status_to_config(
         f"LAST_RUN_UTC={now_utc}\n"
         f"LAST_RESULT={last_result}\n"
         f"LAST_UPLOADED_VIDEO={last_video}\n"
+        f"LAST_VIDEO_URL={last_video_url or 'N/A'}\n"
+        f"LAST_SCHEDULED_IST={last_scheduled_ist or 'N/A'}\n"
+        f"LAST_PILLAR={last_pillar or 'N/A'}\n"
+        f"LAST_RECITER={last_reciter or 'N/A'}\n"
+        f"LAST_DURATION_SEC={last_duration_sec or 'N/A'}\n"
+        f"LAST_RUN_ELAPSED_SEC={last_run_elapsed_sec or 'N/A'}\n"
         f"REMAINING_TODAY={remaining}\n"
         f"BUFFER_STATUS={buffer_status or 'N/A'}\n"
         f"SERIES_PROGRESS=Surah {s_num} ({s_name}) Ayah {cfg['SERIES_NEXT_AYAH']}/{s_total} [Catalog: {surah_total_catalog} Surahs] | Reciter: {cfg['SERIES_RECITER'] or 'auto'}\n"
@@ -446,13 +457,34 @@ def write_status_to_config(
         f"STORAGE_USED_MB={snap['total_used_mb']} / {snap['total_budget_mb']} MB ({snap['pct']}%)\n"
         f"STORAGE_FREE_MB={snap['free_mb']} MB\n"
         f"DAILY_NOTE={note_val}\n"
-        f"LAST_VIDEO_URL={last_video_url or 'N/A'}\n"
-        f"LAST_SCHEDULED_IST={last_scheduled_ist or 'N/A'}\n"
-        f"LAST_PILLAR={last_pillar or 'N/A'}\n"
-        f"LAST_RECITER={last_reciter or 'N/A'}\n"
-        f"LAST_DURATION_SEC={last_duration_sec or 'N/A'}\n"
     )
     CONFIG_FILE.write_text(content, encoding="utf-8")
+
+
+def _write_last_upload_json(
+    title: str,
+    publish_at_iso: str,
+    url: str,
+    reciter: str,
+    pillar: str,
+    duration_sec: float,
+    publish_mode: str,
+) -> None:
+    try:
+        LAST_UPLOAD_JSON.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "title": title,
+            "publish_at": publish_at_iso,
+            "url": url,
+            "reciter": reciter,
+            "pillar": pillar,
+            "duration_sec": duration_sec,
+            "publish_mode": publish_mode,
+            "updated_utc": datetime.now(timezone.utc).isoformat(),
+        }
+        LAST_UPLOAD_JSON.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    except Exception as exc:
+        print(f"[cloud] Could not write data/last_upload.json: {exc}", file=sys.stderr)
 
 
 def run_previous_run_audits(studio: StudioOrchestrator, db_store: StudioDBStore) -> str:
@@ -632,6 +664,7 @@ def _build_pillar_item(
 def run_cloud_batch(
     override_count: int = -1, dry_run: bool = False, force_run: bool = False
 ) -> None:
+    run_t0 = time.monotonic()
     cfg = read_config()
     db_store = StudioDBStore()
     rl_manager = WeeklyRLModelManager()
@@ -724,7 +757,6 @@ def run_cloud_batch(
             f"[cloud:{channel_handle}] X AI content_ideas pool ready: {added_ideas} total idea(s) in SQLite."
         )
     pillars = ["series", "x_ai", "sunnah"]
-    random.shuffle(pillars)
     base_schedule_utc = buffer_info["next_start_utc"]
     slots_pool: List[datetime] = []
     for day_offset in range(0, 4):
@@ -747,6 +779,7 @@ def run_cloud_batch(
     last_reciter = ""
     last_duration_sec = ""
     last_pillar = ""
+    last_run_elapsed_sec = ""
     try:
         for idx in range(count):
             pillar = pillars[(cfg["SLOT_INDEX_TODAY"] + idx) % len(pillars)]
@@ -798,6 +831,11 @@ def run_cloud_batch(
             )
             if is_local_only:
                 last_video = f"[LOCAL] {out_path.name} | {seo_meta['title']}"
+                last_reciter = reciter
+                last_duration_sec = f"{dur}s"
+                last_pillar = pillar
+                last_scheduled_ist = "local-only"
+                last_run_elapsed_sec = f"{round(time.monotonic() - run_t0, 1)}s"
                 uploaded_ok += 1
                 last_result = f"Completed {uploaded_ok}/{count} (UPLOAD_TO_YOUTUBE=false — saved locally)"
                 write_status_to_config(
@@ -809,6 +847,12 @@ def run_cloud_batch(
                     storage_manager,
                     buffer_status,
                     daily_note,
+                    last_scheduled_ist=last_scheduled_ist,
+                    last_video_url=last_video_url,
+                    last_reciter=last_reciter,
+                    last_duration_sec=last_duration_sec,
+                    last_pillar=last_pillar,
+                    last_run_elapsed_sec=last_run_elapsed_sec,
                 )
                 continue
             playlist_name = (
@@ -852,6 +896,18 @@ def run_cloud_batch(
                 last_reciter = reciter
                 last_duration_sec = f"{dur}s"
                 last_pillar = pillar
+                last_run_elapsed_sec = f"{round(time.monotonic() - run_t0, 1)}s"
+                _write_last_upload_json(
+                    title=last_video,
+                    publish_at_iso=publish_ist.astimezone(timezone.utc).isoformat()
+                    if publish_ist
+                    else "",
+                    url=last_video_url,
+                    reciter=reciter,
+                    pillar=pillar,
+                    duration_sec=dur,
+                    publish_mode=mode,
+                )
                 # Keep rendered MP4 for GitHub Actions Artifact verification (runner is ephemeral)
                 # try:
                 #     out_path.unlink()
@@ -871,10 +927,12 @@ def run_cloud_batch(
                     last_reciter=last_reciter,
                     last_duration_sec=last_duration_sec,
                     last_pillar=last_pillar,
+                    last_run_elapsed_sec=last_run_elapsed_sec,
                 )
             else:
                 last_error = str(res.get("error", "Unknown upload error"))
                 last_result = f"Upload error after {uploaded_ok}/{count}: {last_error}"
+                last_run_elapsed_sec = f"{round(time.monotonic() - run_t0, 1)}s"
                 print(f"[cloud:{channel_handle}] {last_result}", file=sys.stderr)
                 write_status_to_config(
                     cfg,
@@ -885,6 +943,12 @@ def run_cloud_batch(
                     storage_manager,
                     buffer_status,
                     daily_note,
+                    last_scheduled_ist=last_scheduled_ist,
+                    last_video_url=last_video_url,
+                    last_reciter=last_reciter,
+                    last_duration_sec=last_duration_sec,
+                    last_pillar=last_pillar,
+                    last_run_elapsed_sec=last_run_elapsed_sec,
                 )
         force_tag = " [FORCED]" if force_run else ""
         if last_error and uploaded_ok < count:
@@ -892,6 +956,7 @@ def run_cloud_batch(
         else:
             last_result = f"Completed {uploaded_ok}/{count} this run{force_tag} ({cfg['UPLOADED_TODAY']}/{daily_target} today, target +{ahead_days}d buffer)"
     finally:
+        last_run_elapsed_sec = f"{round(time.monotonic() - run_t0, 1)}s"
         prune_sprite_queue_fifo(db_store, max_keep=MAX_CACHED_SPRITES)
         write_status_to_config(
             cfg,
@@ -902,6 +967,12 @@ def run_cloud_batch(
             storage_manager,
             buffer_status,
             daily_note,
+            last_scheduled_ist=last_scheduled_ist,
+            last_video_url=last_video_url,
+            last_reciter=last_reciter,
+            last_duration_sec=last_duration_sec,
+            last_pillar=last_pillar,
+            last_run_elapsed_sec=last_run_elapsed_sec,
         )
         print(f"[cloud:{channel_handle}] Updated studio_config.txt -> {last_result}")
 

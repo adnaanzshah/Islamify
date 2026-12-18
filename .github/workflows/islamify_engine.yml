@@ -176,7 +176,6 @@ jobs:
           import json, os
           ch_name = os.environ.get("CHANNEL_NAME", "Islamify")
           ch_handle = os.environ.get("CHANNEL_HANDLE", "")
-          icon = os.environ.get("STATUS_ICON", "✅")
           status = os.environ.get("STATUS_TEXT", "SUCCESS")
           body = os.environ.get("BODY", "")
           repo = os.environ.get("GITHUB_REPOSITORY", "")
@@ -189,18 +188,39 @@ jobs:
                   k, v = ln.split("=", 1)
                   kv[k.strip()] = v.strip()
 
-          header = f"{icon} **{ch_name} ({ch_handle}) — {status}**"
-          quick_info = (
-              f"**Scheduled:** {kv.get('LAST_SCHEDULED_IST', 'N/A')} | "
-              f"**Reciter:** `{kv.get('LAST_RECITER', 'N/A')}` | "
-              f"**Duration:** {kv.get('LAST_DURATION_SEC', 'N/A')} | "
-              f"**Pillar:** `{kv.get('LAST_PILLAR', 'N/A')}`\n"
-              f"**Video Link:** {kv.get('LAST_VIDEO_URL', 'N/A')}"
-          )
           note = kv.get("DAILY_NOTE", "")
-          alert_line = f"\n⚠️ **Audit / Note:** {note}" if note else ""
-          content = f"{header}\n{quick_info}{alert_line}\n```ini\n{body}\n```\nRun Log: {url}"
-          print(json.dumps({"content": content[:1950]}))
+          color = 0x22C55E if status == "SUCCESS" else 0xEF4444
+          if status == "SUCCESS" and note:
+              color = 0xF59E0B
+
+          fields = [
+              {"name": "Video", "value": kv.get("LAST_UPLOADED_VIDEO", "N/A")[:256], "inline": False},
+              {"name": "Scheduled (IST)", "value": f"`{kv.get('LAST_SCHEDULED_IST', 'N/A')}`", "inline": True},
+              {"name": "Pillar", "value": f"`{kv.get('LAST_PILLAR', 'N/A')}`", "inline": True},
+              {"name": "Reciter", "value": f"`{kv.get('LAST_RECITER', 'N/A')}`", "inline": True},
+              {"name": "Duration", "value": kv.get("LAST_DURATION_SEC", "N/A"), "inline": True},
+              {"name": "Run Time", "value": kv.get("LAST_RUN_ELAPSED_SEC", "N/A"), "inline": True},
+              {"name": "Remaining Today", "value": kv.get("REMAINING_TODAY", "N/A"), "inline": True},
+              {"name": "Buffer Status", "value": kv.get("BUFFER_STATUS", "N/A")[:256], "inline": False},
+              {"name": "Series Progress", "value": kv.get("SERIES_PROGRESS", "N/A")[:256], "inline": False},
+              {"name": "Health", "value": f"Sprites: `{kv.get('SPRITES_TOTAL', '0')}` | History: `{kv.get('RENDERS_HISTORY_COUNT', '0')}` | Niche 30d: `{kv.get('NICHE_30D_ROWS', '0')}` | Storage: `{kv.get('STORAGE_USED_MB', 'N/A')}`", "inline": False},
+              {"name": "Result", "value": kv.get("LAST_RESULT", "N/A")[:256], "inline": False},
+          ]
+
+          vid_url = kv.get("LAST_VIDEO_URL", "N/A")
+          if vid_url and vid_url != "N/A":
+              fields.append({"name": "YouTube Link", "value": vid_url, "inline": False})
+          if note:
+              fields.append({"name": "Audit / Warning", "value": note[:1000], "inline": False})
+
+          embed = {
+              "title": f"{ch_name} ({ch_handle}) — {status}",
+              "url": url,
+              "color": color,
+              "fields": fields,
+              "footer": {"text": f"Last Run: {kv.get('LAST_RUN_UTC', 'N/A')} | Repo: {repo}"},
+          }
+          print(json.dumps({"embeds": [embed]}))
           PY
           )
           curl -sS -H "Content-Type: application/json" -d "$PAYLOAD" "$DISCORD_WEBHOOK_URL" >/dev/null
