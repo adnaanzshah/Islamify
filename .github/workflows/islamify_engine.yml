@@ -48,6 +48,14 @@ jobs:
           ref: main
           path: engine
 
+      # --- ADDED: Checkout omnicreator-engine ---
+      - name: Checkout omnicreator-engine
+        uses: actions/checkout@v4
+        with:
+          repository: adnaanzshah/omnicreator-engine
+          ref: main
+          path: omnicreator-engine
+
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
@@ -103,6 +111,9 @@ jobs:
       - name: Run master cloud publisher
         id: runner
         working-directory: engine
+        # --- ADDED: Expose omnicreator-engine to Python ---
+        env:
+          PYTHONPATH: ${{ github.workspace }}/omnicreator-engine
         run: |
           set -e
           COUNT="${{ inputs.count }}"
