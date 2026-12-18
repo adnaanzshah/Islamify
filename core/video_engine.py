@@ -704,6 +704,12 @@ class VideoEngine:
 
     @staticmethod
     def _reshape_arabic(text: str) -> str:
+        from PIL import features
+
+        if features.check("raqm"):
+            # Pillow + HarfBuzz/FriBidi already shapes & reverses Arabic natively;
+            # calling arabic_reshaper + get_display double-reverses it.
+            return text
         return get_display(arabic_reshaper.reshape(text), base_dir="R")
 
     @staticmethod
