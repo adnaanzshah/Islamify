@@ -171,7 +171,7 @@ jobs:
             export STATUS_ICON="❌"
             export STATUS_TEXT="FAILED"
           fi
-          export BODY=$(awk '/^\[LIVE_STATUS\]/{flag=1;next} flag' engine/studio_config.txt 2>/dev/null | head -n 20)
+          export BODY=$(awk '/^\[LIVE_STATUS\]/{flag=1;next} flag' engine/studio_config.txt 2>/dev/null | head -n 30)
           PAYLOAD=$(python3 - << 'PY'
           import json, os
           ch_name = os.environ.get("CHANNEL_NAME", "Islamify")
@@ -182,8 +182,25 @@ jobs:
           repo = os.environ.get("GITHUB_REPOSITORY", "")
           run_id = os.environ.get("GITHUB_RUN_ID", "")
           url = f"https://github.com/{repo}/actions/runs/{run_id}"
+
+          kv = {}
+          for ln in body.splitlines():
+              if "=" in ln:
+                  k, v = ln.split("=", 1)
+                  kv[k.strip()] = v.strip()
+
           header = f"{icon} **{ch_name} ({ch_handle}) — {status}**"
-          print(json.dumps({"content": f"{header}\n```ini\n{body}\n```\nRun Log: {url}"}))
+          quick_info = (
+              f"**Scheduled:** {kv.get('LAST_SCHEDULED_IST', 'N/A')} | "
+              f"**Reciter:** `{kv.get('LAST_RECITER', 'N/A')}` | "
+              f"**Duration:** {kv.get('LAST_DURATION_SEC', 'N/A')} | "
+              f"**Pillar:** `{kv.get('LAST_PILLAR', 'N/A')}`\n"
+              f"**Video Link:** {kv.get('LAST_VIDEO_URL', 'N/A')}"
+          )
+          note = kv.get("DAILY_NOTE", "")
+          alert_line = f"\n⚠️ **Audit / Note:** {note}" if note else ""
+          content = f"{header}\n{quick_info}{alert_line}\n```ini\n{body}\n```\nRun Log: {url}"
+          print(json.dumps({"content": content[:1950]}))
           PY
           )
           curl -sS -H "Content-Type: application/json" -d "$PAYLOAD" "$DISCORD_WEBHOOK_URL" >/dev/null

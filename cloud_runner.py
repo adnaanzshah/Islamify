@@ -446,6 +446,11 @@ def write_status_to_config(
         f"STORAGE_USED_MB={snap['total_used_mb']} / {snap['total_budget_mb']} MB ({snap['pct']}%)\n"
         f"STORAGE_FREE_MB={snap['free_mb']} MB\n"
         f"DAILY_NOTE={note_val}\n"
+        f"LAST_VIDEO_URL={last_video_url or 'N/A'}\n"
+        f"LAST_SCHEDULED_IST={last_scheduled_ist or 'N/A'}\n"
+        f"LAST_PILLAR={last_pillar or 'N/A'}\n"
+        f"LAST_RECITER={last_reciter or 'N/A'}\n"
+        f"LAST_DURATION_SEC={last_duration_sec or 'N/A'}\n"
     )
     CONFIG_FILE.write_text(content, encoding="utf-8")
 
@@ -737,6 +742,11 @@ def run_cloud_batch(
     last_result = "Starting..."
     last_error = ""
     daily_note = audit_note
+    last_scheduled_ist = ""
+    last_video_url = ""
+    last_reciter = ""
+    last_duration_sec = ""
+    last_pillar = ""
     try:
         for idx in range(count):
             pillar = pillars[(cfg["SLOT_INDEX_TODAY"] + idx) % len(pillars)]
@@ -837,6 +847,11 @@ def run_cloud_batch(
                 print(
                     f"[cloud:{channel_handle}] Uploaded OK -> {res.get('url', '')} ({when_str})"
                 )
+                last_scheduled_ist = when_str
+                last_video_url = str(res.get("url", ""))
+                last_reciter = reciter
+                last_duration_sec = f"{dur}s"
+                last_pillar = pillar
                 # Keep rendered MP4 for GitHub Actions Artifact verification (runner is ephemeral)
                 # try:
                 #     out_path.unlink()
@@ -851,6 +866,11 @@ def run_cloud_batch(
                     storage_manager,
                     buffer_status,
                     daily_note,
+                    last_scheduled_ist=last_scheduled_ist,
+                    last_video_url=last_video_url,
+                    last_reciter=last_reciter,
+                    last_duration_sec=last_duration_sec,
+                    last_pillar=last_pillar,
                 )
             else:
                 last_error = str(res.get("error", "Unknown upload error"))
