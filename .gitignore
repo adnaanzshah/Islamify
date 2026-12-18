@@ -7,4 +7,7 @@ client_secret.json
 token.json
 
 
+# Environment files and backups
 .env
+.env.*
+!.env.example

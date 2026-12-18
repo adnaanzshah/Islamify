@@ -704,7 +704,7 @@ class VideoEngine:
 
     @staticmethod
     def _reshape_arabic(text: str) -> str:
-        return get_display(arabic_reshaper.reshape(text))
+        return get_display(arabic_reshaper.reshape(text), base_dir="R")
 
     @staticmethod
     def _wrap_text(
