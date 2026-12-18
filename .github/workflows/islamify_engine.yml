@@ -196,18 +196,20 @@ jobs:
             echo "DISCORD_WEBHOOK_URL secret not set — skipping notification."
             exit 0
           fi
+
           export STATUS_ICON="✅"
           export STATUS_TEXT="SUCCESS"
+
           if [ "${{ steps.runner.outcome }}" != "success" ]; then
             export STATUS_ICON="❌"
             export STATUS_TEXT="FAILED (no new upload — showing last saved state)"
           fi
-            export STATUS_ICON="❌"
-            export STATUS_TEXT="FAILED (no new upload — showing last saved state)"
-          fi
+
           export BODY=$(awk '/^\[LIVE_STATUS\]/{flag=1;next} flag' engine/studio_config.txt 2>/dev/null | head -n 30)
+
           PAYLOAD=$(python3 - << 'PY'
           import json, os
+
           ch_name = os.environ.get("CHANNEL_NAME", "Islamify")
           ch_handle = os.environ.get("CHANNEL_HANDLE", "")
           status = os.environ.get("STATUS_TEXT", "SUCCESS")
@@ -244,6 +246,7 @@ jobs:
           vid_url = kv.get("LAST_VIDEO_URL", "N/A")
           if vid_url and vid_url != "N/A":
               fields.append({"name": "YouTube Link", "value": vid_url, "inline": False})
+
           if note:
               fields.append({"name": "Audit / Warning", "value": note[:1000], "inline": False})
 
@@ -254,7 +257,10 @@ jobs:
               "fields": fields,
               "footer": {"text": f"Last Run: {kv.get('LAST_RUN_UTC', 'N/A')} | Repo: {repo}"},
           }
+
           print(json.dumps({"embeds": [embed]}))
           PY
           )
-          curl -sS -H "Content-Type: application/json" -d "$PAYLOAD" "$DISCORD_WEBHOOK_URL" >/dev/null
+
+          curl -fsS -H "Content-Type: application/json" \
+            -d "$PAYLOAD" "$DISCORD_WEBHOOK_URL" >/dev/null
