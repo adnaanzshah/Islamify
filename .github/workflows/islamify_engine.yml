@@ -1,13 +1,21 @@
-name: Islamify Master Cloud Engine
+name: OmniCreator Master Cloud Engine
 
 on:
   workflow_call:
     inputs:
-      count:
-        type: number
+      upload_mode:
+        type: string
         required: false
-        default: -1
+        default: "auto"
+      custom_upload_count:
+        type: string
+        required: false
+        default: "1"
       force_run:
+        type: boolean
+        required: false
+        default: false
+      reset_satellite:
         type: boolean
         required: false
         default: false
@@ -29,12 +37,17 @@ on:
           - "auto"
           - "custom"
       custom_upload_count:
-        description: "Only used when upload_mode is 'custom' (enter 1-6)"
+        description: "Only used when upload_mode is 'custom' (enter 1 to 6)"
         required: false
         type: string
         default: "1"
       force_run:
         description: "Bypass daily limit and force 1 upload now"
+        required: false
+        type: boolean
+        default: false
+      reset_satellite:
+        description: "Re-initialize managed satellite files from source template"
         required: false
         type: boolean
         default: false
@@ -46,24 +59,90 @@ jobs:
       contents: write
 
     steps:
-      - name: Checkout calling channel repo (channel.txt, studio.db, studio_config.txt)
+      - name: Checkout calling satellite repo
         uses: actions/checkout@v4
         with:
           path: channel
 
-      - name: Checkout master engine (adnaanzshah/islamify)
+      - name: Checkout master engine (adnaanzshah/Islamify)
         uses: actions/checkout@v4
         with:
-          repository: adnaanzshah/islamify
+          repository: adnaanzshah/Islamify
           ref: main
           path: engine
 
-      - name: Checkout omnicreator-engine
-        uses: actions/checkout@v4
-        with:
-          repository: adnaanzshah/omnicreator-engine
-          ref: main
-          path: omnicreator-engine
+      - name: Auto-bootstrap & self-update satellite from repo name
+        env:
+          CALLING_REPO: ${{ github.repository }}
+          RESET_SAT: ${{ inputs.reset_satellite }}
+        run: |
+          python3 - << 'PY'
+          import os, re
+          from pathlib import Path
+
+          ch_dir = Path("channel")
+          eng_dir = Path("engine")
+          manifest = ch_dir / ".omnicreator_managed"
+
+          calling_repo = os.environ.get("CALLING_REPO", "owner/channel")
+          repo_slug = calling_repo.split("/")[-1].strip()
+          channel_name = " ".join(w.capitalize() for w in re.split(r"[-_]+", repo_slug) if w)
+          channel_handle = f"@{repo_slug.lower()}"
+          channel_hashtag = f"#{repo_slug.lower()}"
+
+          if os.environ.get("RESET_SAT", "false").lower() == "true" and manifest.exists():
+              for line in manifest.read_text(encoding="utf-8").splitlines():
+                  rel = line.strip()
+                  if not rel or rel.startswith("#") or rel.startswith("data/"):
+                      continue
+                  target = ch_dir / rel
+                  if target.exists() and target.is_file():
+                      target.unlink()
+                      print(f"[bootstrap] Removed managed file: {rel}")
+
+          managed = set()
+          ch_txt = ch_dir / "channel.txt"
+          if not ch_txt.exists():
+              ch_txt.write_text(
+                  f"CHANNEL_NAME={channel_name}\n"
+                  f"CHANNEL_HANDLE={channel_handle}\n"
+                  f"CHANNEL_HASHTAG={channel_hashtag}\n"
+                  "RECITER_ORDER=ar.mahermuaiqly,ar.shaatree,ar.ahmedajamy,ar.hanirifai,ar.hudhaify,ar.minshawi\n"
+                  "TARGET_BUFFER_DAYS=7\n"
+                  "STEADY_UPLOADS_PER_DAY=3\n"
+                  "CATCHUP_UPLOADS_PER_DAY=5\n",
+                  encoding="utf-8",
+              )
+              print(f"[bootstrap] Generated channel.txt for {channel_name} ({channel_handle})")
+          managed.add("channel.txt")
+
+          gi = ch_dir / ".gitignore"
+          if not gi.exists():
+              gi.write_text(
+                  "client_secret.json\ntoken.json\n.env\n.venv/\n__pycache__/\n*.pyc\noutputs/\n",
+                  encoding="utf-8",
+              )
+          managed.add(".gitignore")
+
+          (ch_dir / "data").mkdir(parents=True, exist_ok=True)
+          managed.add("studio_config.txt")
+
+          tpl = eng_dir / "templates" / "satellite_run.yml"
+          dst = ch_dir / ".github" / "workflows" / "run.yml"
+          if tpl.exists():
+              dst.parent.mkdir(parents=True, exist_ok=True)
+              new_wf = tpl.read_text(encoding="utf-8")
+              if not dst.exists() or dst.read_text(encoding="utf-8") != new_wf:
+                  dst.write_text(new_wf, encoding="utf-8")
+                  print("[bootstrap] Self-updated .github/workflows/run.yml from source template.")
+              managed.add(".github/workflows/run.yml")
+
+          manifest.write_text(
+              "# Files managed by OmniCreator Engine (safe to refresh on reset_satellite)\n"
+              + "\n".join(sorted(managed)) + "\n",
+              encoding="utf-8",
+          )
+          PY
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -98,71 +177,36 @@ jobs:
           [ -f channel/channel.txt ] && cp channel/channel.txt engine/channel.txt
           [ -f channel/studio_config.txt ] && cp channel/studio_config.txt engine/studio_config.txt
           [ -f channel/data/studio.db ] && cp channel/data/studio.db engine/data/studio.db
-          if [ -f engine/channel.txt ]; then
-            echo "CHANNEL_NAME=$(grep -E '^CHANNEL_NAME=' engine/channel.txt | cut -d= -f2- | xargs)" >> "$GITHUB_ENV"
-            echo "CHANNEL_HANDLE=$(grep -E '^CHANNEL_HANDLE=' engine/channel.txt | cut -d= -f2- | xargs)" >> "$GITHUB_ENV"
-          else
-            echo "CHANNEL_NAME=Islamify" >> "$GITHUB_ENV"
-            echo "CHANNEL_HANDLE=@islamify-ai" >> "$GITHUB_ENV"
-          fi
+          echo "CHANNEL_NAME=$(grep -E '^CHANNEL_NAME=' engine/channel.txt | cut -d= -f2- | xargs)" >> "$GITHUB_ENV"
+          echo "CHANNEL_HANDLE=$(grep -E '^CHANNEL_HANDLE=' engine/channel.txt | cut -d= -f2- | xargs)" >> "$GITHUB_ENV"
 
       - name: Restore YouTube OAuth secrets for this channel
         env:
           YT_CLIENT_SECRET_JSON: ${{ secrets.YT_CLIENT_SECRET_JSON }}
           YT_TOKEN_JSON: ${{ secrets.YT_TOKEN_JSON }}
         run: |
-          if [ -n "$YT_CLIENT_SECRET_JSON" ]; then
-            printf '%s' "$YT_CLIENT_SECRET_JSON" > engine/client_secret.json
-          fi
-          if [ -n "$YT_TOKEN_JSON" ]; then
-            printf '%s' "$YT_TOKEN_JSON" > engine/token.json
-          fi
+          [ -n "$YT_CLIENT_SECRET_JSON" ] && printf '%s' "$YT_CLIENT_SECRET_JSON" > engine/client_secret.json
+          [ -n "$YT_TOKEN_JSON" ] && printf '%s' "$YT_TOKEN_JSON" > engine/token.json
 
       - name: Run master cloud publisher
         id: runner
         working-directory: engine
         env:
-          PYTHONPATH: ${{ github.workspace }}/omnicreator-engine
+          PYTHONPATH: ${{ github.workspace }}/engine
           OMNICREATOR_WORKSPACE: ${{ github.workspace }}/engine
         run: |
           set -e
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            if [ "${{ inputs.upload_mode }}" = "custom" ]; then
-              COUNT_ARG="${{ inputs.custom_upload_count || '1' }}"
-            else
-              COUNT_ARG="-1"
-            fi
+          if [ "${{ inputs.upload_mode }}" = "custom" ]; then
+            COUNT_ARG="${{ inputs.custom_upload_count || '1' }}"
           else
-            COUNT_ARG="${{ inputs.count }}"
+            COUNT_ARG="-1"
           fi
           FORCE_FLAG=""
-          if [ "${{ inputs.force_run }}" = "true" ]; then
-            FORCE_FLAG="--force"
-          fi
-          echo "[trace] cloud_runner -> engine/cloud_runner.py (workspace=$OMNICREATOR_WORKSPACE, count=$COUNT_ARG, force=${{ inputs.force_run }})"
+          [ "${{ inputs.force_run }}" = "true" ] && FORCE_FLAG="--force"
+          echo "[trace] cloud_runner -> engine/cloud_runner.py (mode=${{ inputs.upload_mode }}, count=$COUNT_ARG, force=${{ inputs.force_run }})"
           .venv/bin/python cloud_runner.py --count "$COUNT_ARG" $FORCE_FLAG
           echo "status=OK" >> "$GITHUB_OUTPUT"
-          echo "summary=${CHANNEL_NAME:-Islamify} (${CHANNEL_HANDLE:-}) completed cycle" >> "$GITHUB_OUTPUT"
-
-      - name: Update unified status_report.json in engine
-        if: always()
-        working-directory: engine
-        env:
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          PYTHONPATH: ${{ github.workspace }}/omnicreator-engine
-        run: |
-          STATUS="${{ steps.runner.outputs.status || 'ISSUE' }}"
-          SUMMARY="${{ steps.runner.outputs.summary || 'Cloud publisher encountered an issue' }}"
-          UPLOAD_JSON_ARG=""
-          if [ -f "data/last_upload.json" ]; then
-            UPLOAD_JSON_ARG="--upload-json data/last_upload.json"
-          fi
-          .venv/bin/python -m core.discord_reporter \
-            --section upload \
-            --status "$STATUS" \
-            --summary "$SUMMARY" \
-            --trigger "Islamify Master Cloud Engine (${CHANNEL_HANDLE:-channel})" \
-            $UPLOAD_JSON_ARG
+          echo "summary=${CHANNEL_NAME:-Channel} (${CHANNEL_HANDLE:-}) completed cycle" >> "$GITHUB_OUTPUT"
 
       - name: Upload rendered videos as Artifact (debug & verification)
         if: always()
@@ -175,60 +219,42 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
-      - name: Commit updated channel state back to calling repo
+      - name: Commit updated channel state & managed files back to calling repo
         if: always()
         run: |
           mkdir -p channel/data
           [ -f engine/studio_config.txt ] && cp engine/studio_config.txt channel/studio_config.txt
           [ -f engine/data/studio.db ] && cp engine/data/studio.db channel/data/studio.db
           cd channel
-          git config user.name "islamify-cloud-bot"
-          git config user.email "bot@islamify.local"
-          git add studio_config.txt data/studio.db || true
-          git diff --cached --quiet || (git commit -m "chore: update state after run #${{ github.run_number }}" && git push)
+          git config user.name "omnicreator-cloud-bot"
+          git config user.email "bot@omnicreator.local"
+          git add .omnicreator_managed channel.txt .gitignore .github/workflows/run.yml studio_config.txt data/studio.db 2>/dev/null || true
+          git diff --cached --quiet || (git commit -m "chore: sync state & managed files after run #${{ github.run_number }}" && git push)
 
       - name: Send Discord notification with channel name & live stats
         if: always()
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
-          if [ -z "$DISCORD_WEBHOOK_URL" ]; then
-            echo "DISCORD_WEBHOOK_URL secret not set — skipping notification."
-            exit 0
-          fi
-
-          export STATUS_ICON="✅"
+          [ -z "$DISCORD_WEBHOOK_URL" ] && exit 0
           export STATUS_TEXT="SUCCESS"
-
-          if [ "${{ steps.runner.outcome }}" != "success" ]; then
-            export STATUS_ICON="❌"
-            export STATUS_TEXT="FAILED (no new upload — showing last saved state)"
-          fi
-
+          [ "${{ steps.runner.outcome }}" != "success" ] && export STATUS_TEXT="FAILED (no new upload — showing last saved state)"
           export BODY=$(awk '/^\[LIVE_STATUS\]/{flag=1;next} flag' engine/studio_config.txt 2>/dev/null | head -n 30)
-
           PAYLOAD=$(python3 - << 'PY'
           import json, os
-
-          ch_name = os.environ.get("CHANNEL_NAME", "Islamify")
+          ch_name = os.environ.get("CHANNEL_NAME", "OmniCreator")
           ch_handle = os.environ.get("CHANNEL_HANDLE", "")
           status = os.environ.get("STATUS_TEXT", "SUCCESS")
           body = os.environ.get("BODY", "")
           repo = os.environ.get("GITHUB_REPOSITORY", "")
           run_id = os.environ.get("GITHUB_RUN_ID", "")
           url = f"https://github.com/{repo}/actions/runs/{run_id}"
-
-          kv = {}
-          for ln in body.splitlines():
-              if "=" in ln:
-                  k, v = ln.split("=", 1)
-                  kv[k.strip()] = v.strip()
-
+          kv = dict(ln.split("=", 1) for ln in body.splitlines() if "=" in ln)
+          kv = {k.strip(): v.strip() for k, v in kv.items()}
           note = kv.get("DAILY_NOTE", "")
           color = 0x22C55E if status == "SUCCESS" else 0xEF4444
           if status == "SUCCESS" and note:
               color = 0xF59E0B
-
           fields = [
               {"name": "Video", "value": kv.get("LAST_UPLOADED_VIDEO", "N/A")[:256], "inline": False},
               {"name": "Scheduled (IST)", "value": f"`{kv.get('LAST_SCHEDULED_IST', 'N/A')}`", "inline": True},
@@ -242,25 +268,12 @@ jobs:
               {"name": "Health", "value": f"Sprites: `{kv.get('SPRITES_TOTAL', '0')}` | History: `{kv.get('RENDERS_HISTORY_COUNT', '0')}` | Niche 30d: `{kv.get('NICHE_30D_ROWS', '0')}` | Storage: `{kv.get('STORAGE_USED_MB', 'N/A')}`", "inline": False},
               {"name": "Result", "value": kv.get("LAST_RESULT", "N/A")[:256], "inline": False},
           ]
-
           vid_url = kv.get("LAST_VIDEO_URL", "N/A")
           if vid_url and vid_url != "N/A":
               fields.append({"name": "YouTube Link", "value": vid_url, "inline": False})
-
           if note:
               fields.append({"name": "Audit / Warning", "value": note[:1000], "inline": False})
-
-          embed = {
-              "title": f"{ch_name} ({ch_handle}) — {status}",
-              "url": url,
-              "color": color,
-              "fields": fields,
-              "footer": {"text": f"Last Run: {kv.get('LAST_RUN_UTC', 'N/A')} | Repo: {repo}"},
-          }
-
-          print(json.dumps({"embeds": [embed]}))
+          print(json.dumps({"embeds": [{"title": f"{ch_name} ({ch_handle}) — {status}", "url": url, "color": color, "fields": fields, "footer": {"text": f"Last Run: {kv.get('LAST_RUN_UTC', 'N/A')} | Repo: {repo}"}}]}))
           PY
           )
-
-          curl -fsS -H "Content-Type: application/json" \
-            -d "$PAYLOAD" "$DISCORD_WEBHOOK_URL" >/dev/null
+          curl -fsS -H "Content-Type: application/json" -d "$PAYLOAD" "$DISCORD_WEBHOOK_URL" >/dev/null
