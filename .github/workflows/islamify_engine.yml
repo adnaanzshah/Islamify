@@ -64,10 +64,10 @@ jobs:
         with:
           path: channel
 
-      - name: Checkout master engine (adnaanzshah/Islamify)
+      - name: Checkout master engine (adnaanzshah/omnicore)
         uses: actions/checkout@v4
         with:
-          repository: adnaanzshah/Islamify
+          repository: adnaanzshah/omnicore
           ref: main
           path: engine
 

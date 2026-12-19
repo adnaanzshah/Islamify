@@ -16,7 +16,7 @@ from diffusers import LTXPipeline
 from diffusers.utils import export_to_video
 from kaggle_secrets import UserSecretsClient
 
-REPO = "adnaanzshah/Islamify"
+REPO = "adnaanzshah/omnicore"
 BRANCH = "main"
 GITHUB_TOKEN = UserSecretsClient().get_secret("GITHUB_TOKEN")
 
