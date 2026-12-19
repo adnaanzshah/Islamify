@@ -112,10 +112,17 @@ class SEOEngine:
         content_type: str = "short",
         signature_tag: Optional[str] = None,
     ) -> str:
-        sig = (signature_tag or _load_channel_branding()["hashtag"]).strip()
+        """Append ONLY the calling satellite's own stealth #tag (derived from channel.txt)."""
+        cfg = _load_channel_branding()
+        raw_sig = (signature_tag or cfg.get("hashtag") or "").strip()
+        if not raw_sig and cfg.get("name"):
+            raw_sig = "#" + re.sub(r"[^a-z0-9-]+", "-", cfg["name"].lower()).strip("-")
+        sig = raw_sig if (not raw_sig or raw_sig.startswith("#")) else f"#{raw_sig}"
+
         cleaned = " ".join(title.strip().split()) or "Daily Reminder"
         if sig and sig.lower() in cleaned.lower():
             return cleaned[:100].rstrip()
+
         suffix = f" {sig}" if sig else ""
         if content_type == "short" and "#shorts" not in cleaned.lower():
             suffix = f" #Shorts{suffix}"
