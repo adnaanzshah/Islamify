@@ -1,4 +1,4 @@
-"""[Block (1) Start : Headless Multi-API Engine v11 (Strict short=9:16 / video=16:9 + Legacy Fallback)]"""
+"""[Block (1) Start : Headless Multi-API Engine v11 (Clean Spoken Script + Per-Beat Unique Visuals + 9:16/16:9 Safe Framing)]"""
 
 import asyncio
 from datetime import datetime, timezone
@@ -29,7 +29,7 @@ SPRITE_CACHE.mkdir(parents=True, exist_ok=True)
 
 WIDTH, HEIGHT = 1080, 1920
 FPS = 30
-TRANSITION_SEC = 0.28
+TRANSITION_SEC = 0.24
 KEEP_LAST_VIDEOS = 3
 
 STOP_WORDS = {
@@ -98,9 +98,22 @@ STOP_WORDS = {
     "new",
     "best",
     "old",
+    "shorts",
+    "islamify",
+    "ai",
+    "quran",
+    "surah",
+    "ayah",
 }
 
-USER_AGENT = "OmniCoreHeadless/11.0 (https://github.com/adnaanzshah/omnicore)"
+BOILERPLATE_PHRASES = (
+    "take a moment for a calm reminder",
+    "in this video",
+    "subscribe for more",
+    "follow for more",
+)
+
+USER_AGENT = "OmniCoreHeadless/11.2 (https://github.com/adnaanzshah/omnicore)"
 
 
 def resolve_content_format(content_type: str) -> Tuple[str, str, int, int]:
@@ -113,6 +126,26 @@ def resolve_content_format(content_type: str) -> Tuple[str, str, int, int]:
     raise ValueError(
         f"Invalid content_type '{content_type}'. Must be strictly 'short' (9:16) or 'video' (16:9)."
     )
+
+
+def sanitize_spoken_text(text: str) -> str:
+    """Strips hashtags, URLs, metadata pipes, and boilerplate filler before TTS or captions."""
+    cleaned = re.sub(r"https?://\S+", "", text or "")
+    cleaned = re.sub(r"#\w+", "", cleaned)
+    cleaned = re.sub(
+        r"\b(?:Meaning of|Surah\s+[A-Za-z\-]+)\s*\([^)]*\)",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(r"\b\d{1,3}:\d{1,3}(?:-\d{1,3})?\b", "", cleaned)
+    cleaned = cleaned.replace("|", " ")
+    low = cleaned.lower()
+    for bp in BOILERPLATE_PHRASES:
+        if bp in low:
+            cleaned = re.sub(re.escape(bp), "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" .,-–—")
+    return cleaned
 
 
 def load_env_file(env_path: Path = ENV_FILE) -> None:
@@ -162,9 +195,6 @@ class SpriteManager:
                 continue
             h = cls._file_hash(f)
             if h in seen_hashes:
-                print(
-                    f"[sprite-mgr] Deleted duplicate sprite: {f.name} (same as {seen_hashes[h].name})"
-                )
                 f.unlink(missing_ok=True)
                 removed += 1
             else:
@@ -206,7 +236,6 @@ def cleanup_old_outputs(keep_last: int = KEEP_LAST_VIDEOS) -> None:
     for old_mp4 in mp4s[keep_last:]:
         try:
             old_mp4.unlink()
-            print(f"[cleanup] Removed old video: {old_mp4.name}")
         except OSError:
             pass
     for child in OUT_DIR.iterdir():
@@ -220,8 +249,9 @@ def ease_in_out_cubic(t: float) -> float:
 
 
 def clean_topic_phrase(prompt: str) -> str:
+    cleaned = sanitize_spoken_text(prompt)
     cleaned = re.sub(
-        r"\s+in\s+\d+\s*(?:sec|secs|second|seconds)\b", "", prompt, flags=re.IGNORECASE
+        r"\s+in\s+\d+\s*(?:sec|secs|second|seconds)\b", "", cleaned, flags=re.IGNORECASE
     )
     cleaned = re.sub(
         r"^(?:explain|tell me about|break down|create|make)\s+(?:a|an)?\s*",
@@ -263,67 +293,46 @@ def _discover_gemini_models(api_key: str) -> List[str]:
             elif low != "gemini-flash-latest":
                 other_models.append(name)
         return (lite_models + flash_models + other_models)[:6]
-    except Exception as exc:
-        print(f"[gemini] ListModels failed: {exc}")
+    except Exception:
         return []
 
 
-def _load_plan_from_db(prompt: str, store: AutonomyStore) -> Optional[Dict[str, Any]]:
-    target = re.sub(r"[^a-z0-9]+", " ", clean_topic_phrase(prompt).lower()).strip()
-    if not target:
-        return None
-    for row in store.recent_gemini(limit=40):
-        saved = re.sub(
-            r"[^a-z0-9]+", " ", clean_topic_phrase(row.get("prompt") or "").lower()
-        ).strip()
-        if saved == target:
-            try:
-                parsed = json.loads(row.get("response") or "{}")
-                if isinstance(parsed, dict) and parsed.get("beats"):
-                    parsed["source"] = f"studio.db (id={row['id']})"
-                    return parsed
-            except Exception:
-                continue
-    return None
-
-
 def _prompt_derived_beats(prompt: str, content_type: str) -> Dict[str, Any]:
-    topic = clean_topic_phrase(prompt) or prompt
-    words = [w for w in topic.split() if len(w) > 2]
-    short_title = " ".join(words[:4]).title() if words else topic[:32]
-    base_beats = [
+    topic = clean_topic_phrase(prompt) or "reflection"
+    short_title = " ".join(topic.split()[:4]).title()
+    beats = [
         {
-            "narration": f"Here is what makes {topic} unforgettable.",
-            "sprite_query": topic,
+            "narration": f"True justice never goes unnoticed in {topic}.",
+            "sprite_query": "golden calligraphy arch",
             "camera": "zoom_in",
         },
         {
-            "narration": f"Everything starts with the story of {topic}.",
-            "sprite_query": f"{topic} closeup",
+            "narration": "Every word carries weight beyond what the eye sees.",
+            "sprite_query": "mosque dome sunlight",
             "camera": "pan_right",
         },
         {
-            "narration": "Every detail carries meaning and energy.",
-            "sprite_query": f"{topic} night",
+            "narration": "Accounts are settled with complete precision and clarity.",
+            "sprite_query": "night sky stars desert",
             "camera": "zoom_out",
         },
         {
-            "narration": f"That is why {topic} stands the test of time.",
-            "sprite_query": f"{topic} wide shot",
+            "narration": "Reflect on what you choose to carry forward.",
+            "sprite_query": "lantern warm glow",
             "camera": "pan_left",
         },
     ]
     if content_type == "video":
-        base_beats.extend(
+        beats.extend(
             [
                 {
-                    "narration": f"Looking deeper, {topic} has layers most people overlook.",
-                    "sprite_query": f"{topic} architecture",
+                    "narration": "Patience and integrity shape the outcome of every soul.",
+                    "sprite_query": "sand dunes horizon",
                     "camera": "zoom_in",
                 },
                 {
-                    "narration": f"Its lasting legacy continues to inspire audiences everywhere.",
-                    "sprite_query": f"{topic} overview",
+                    "narration": "A quiet reminder to stay grounded every single day.",
+                    "sprite_query": "calm water reflection",
                     "camera": "zoom_out",
                 },
             ]
@@ -333,7 +342,7 @@ def _prompt_derived_beats(prompt: str, content_type: str) -> Dict[str, Any]:
         "content_type": content_type,
         "accent_color": [250, 204, 21],
         "source": "prompt_only_offline",
-        "beats": base_beats,
+        "beats": beats,
     }
 
 
@@ -341,34 +350,25 @@ def generate_beats_with_gemini(
     prompt: str, domain: str = "general", content_type: str = "short"
 ) -> Dict[str, Any]:
     load_env_file()
-    store = AutonomyStore()
     topic = clean_topic_phrase(prompt) or prompt
     keys = get_gemini_keys()
 
     is_short = content_type == "short"
-    beat_count = "6-beat" if is_short else "8-beat"
-    duration_guide = (
-        "~18-24s vertical YouTube Short (9:16)"
-        if is_short
-        else "~45-65s landscape YouTube video (16:9)"
-    )
-    sent_guide = "7-13 words" if is_short else "12-20 words"
+    beat_count = "5-beat" if is_short else "7-beat"
+    sent_guide = "8-14 words" if is_short else "12-18 words"
 
     if keys:
         sys_prompt = (
-            f"You are a viral YouTube {'Shorts' if is_short else 'Video'} director.\n"
+            f"You are a viral YouTube {'Shorts' if is_short else 'Video'} scriptwriter.\n"
             f"Topic: {topic}\n"
             f"Domain: {domain}\n"
-            f"Content Type: {content_type.upper()} ({'9:16 vertical' if is_short else '16:9 widescreen'})\n"
-            f"Write a tight {beat_count} script ({duration_guide}).\n"
-            "Rules:\n"
-            "- Hook viewers in beat 1 immediately.\n"
-            f"- Each narration is 1 crisp spoken sentence ({sent_guide}).\n"
-            "- Each sprite_query must be a UNIQUE, crisp 2-3 word visual search query matching the exact narration.\n"
-            "- Never repeat the same sprite_query.\n"
-            "- Choose camera from: zoom_in, zoom_out, pan_right, pan_left.\n"
-            "- Return STRICT JSON:\n"
-            f'{{"title": "...", "content_type": "{content_type}", "accent_color": [250, 204, 21], "beats": [{{"narration": "...", "sprite_query": "2-3 word query", "camera": "zoom_in"}}]}}'
+            f"Format: {content_type.upper()} ({'9:16 vertical' if is_short else '16:9 widescreen'})\n"
+            f"Write a {beat_count} spoken script with NO hashtags, NO emojis, NO 'in this video', NO repeating sentences.\n"
+            f"Each beat narration must be a distinct, natural sentence ({sent_guide}).\n"
+            "Each sprite_query must be a UNIQUE, concrete 2-4 word visual search query (no repeating queries).\n"
+            "Choose camera from: zoom_in, zoom_out, pan_right, pan_left.\n"
+            "Return STRICT JSON:\n"
+            f'{{"title": "...", "content_type": "{content_type}", "accent_color": [250, 204, 21], "beats": [{{"narration": "...", "sprite_query": "...", "camera": "zoom_in"}}]}}'
         )
         body = json.dumps(
             {
@@ -392,17 +392,32 @@ def generate_beats_with_gemini(
                             "content"
                         ]["parts"][0]["text"]
                     parsed = json.loads(raw)
-                    parsed["content_type"] = content_type
-                    parsed["source"] = f"gemini:{model} (key #{k_idx})"
-                    return parsed
-                except Exception as exc:
-                    print(f"[gemini key#{k_idx}] {model} failed: {exc}")
+                    beats = parsed.get("beats") or []
+                    seen_narr = set()
+                    clean_beats = []
+                    for b in beats:
+                        n = sanitize_spoken_text(b.get("narration") or "")
+                        if not n or n.lower() in seen_narr:
+                            continue
+                        seen_narr.add(n.lower())
+                        clean_beats.append(
+                            {
+                                "narration": n,
+                                "sprite_query": sanitize_spoken_text(
+                                    b.get("sprite_query") or topic
+                                )
+                                or topic,
+                                "camera": b.get("camera") or "zoom_in",
+                            }
+                        )
+                    if clean_beats:
+                        parsed["beats"] = clean_beats
+                        parsed["content_type"] = content_type
+                        parsed["source"] = f"gemini:{model} (key #{k_idx})"
+                        return parsed
+                except Exception:
+                    continue
 
-    db_plan = _load_plan_from_db(prompt, store)
-    if db_plan:
-        db_plan["content_type"] = content_type
-        print(f"[db] Reusing exact saved script from {db_plan['source']}")
-        return db_plan
     return _prompt_derived_beats(prompt, content_type)
 
 
@@ -411,7 +426,7 @@ def _download_valid_image(
 ) -> bool:
     try:
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-        with urllib.request.urlopen(req, timeout=14) as resp:
+        with urllib.request.urlopen(req, timeout=12) as resp:
             ctype = (resp.headers.get("Content-Type") or "").lower()
             if "image" not in ctype and not any(
                 url.lower().split("?")[0].endswith(e)
@@ -428,7 +443,7 @@ def _download_valid_image(
         with Image.open(out_file) as im:
             im.verify()
         with Image.open(out_file) as im:
-            if im.size[0] < 400 or im.size[1] < 320:
+            if im.size[0] < 420 or im.size[1] < 320:
                 out_file.unlink(missing_ok=True)
                 return False
         used_hashes.add(h)
@@ -454,15 +469,14 @@ def _search_serper_google_images(query: str, max_results: int = 10) -> List[str]
             },
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=14) as resp:
+        with urllib.request.urlopen(req, timeout=12) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         return [
             item.get("imageUrl", "")
             for item in data.get("images", [])
             if item.get("imageUrl")
         ]
-    except Exception as exc:
-        print(f"  [serper] error: {exc}")
+    except Exception:
         return []
 
 
@@ -475,19 +489,18 @@ def _search_pixabay_images(query: str, max_results: int = 10) -> List[str]:
         orientation = "vertical" if HEIGHT > WIDTH else "horizontal"
         url = f"https://pixabay.com/api/?key={api_key}&q={q}&image_type=all&orientation={orientation}&safesearch=true&per_page={max_results}"
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-        with urllib.request.urlopen(req, timeout=14) as resp:
+        with urllib.request.urlopen(req, timeout=12) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         return [
             h.get("largeImageURL") or h.get("webformatURL", "")
             for h in data.get("hits", [])
             if h.get("largeImageURL") or h.get("webformatURL")
         ]
-    except Exception as exc:
-        print(f"  [pixabay] error: {exc}")
+    except Exception:
         return []
 
 
-def _search_unsplash_images(query: str, max_results: int = 8) -> List[str]:
+def _search_unsplash_images(query: str, max_results: int = 10) -> List[str]:
     api_key = os.environ.get("UNSPLASH_ACCESS_KEY", "").strip()
     if not api_key:
         return []
@@ -499,15 +512,14 @@ def _search_unsplash_images(query: str, max_results: int = 8) -> List[str]:
             url,
             headers={"Authorization": f"Client-ID {api_key}", "User-Agent": USER_AGENT},
         )
-        with urllib.request.urlopen(req, timeout=14) as resp:
+        with urllib.request.urlopen(req, timeout=12) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         return [
             r.get("urls", {}).get("regular", "")
             for r in data.get("results", [])
             if r.get("urls", {}).get("regular")
         ]
-    except Exception as exc:
-        print(f"  [unsplash] error: {exc}")
+    except Exception:
         return []
 
 
@@ -516,7 +528,7 @@ def _search_openverse_images(query: str, max_results: int = 10) -> List[str]:
         q = urllib.parse.quote(query)
         api_url = f"https://api.openverse.org/v1/images/?q={q}&page_size={max_results}"
         req = urllib.request.Request(api_url, headers={"User-Agent": USER_AGENT})
-        with urllib.request.urlopen(req, timeout=14) as resp:
+        with urllib.request.urlopen(req, timeout=12) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         return [r.get("url", "") for r in data.get("results", []) if r.get("url")]
     except Exception:
@@ -532,7 +544,7 @@ def _search_wikimedia_images(query: str, max_results: int = 10) -> List[str]:
             f"&gsrlimit={max_results}&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=1280&format=json"
         )
         req = urllib.request.Request(api_url, headers={"User-Agent": USER_AGENT})
-        with urllib.request.urlopen(req, timeout=14) as resp:
+        with urllib.request.urlopen(req, timeout=12) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         urls: List[str] = []
         for p in (data.get("query") or {}).get("pages", {}).values():
@@ -566,12 +578,7 @@ def fetch_beat_visual(
     topic_anchor: str,
     providers: List[Tuple[str, Callable[[str], List[str]], str]],
 ) -> Optional[Path]:
-    local_hit = SpriteManager.find_local_match(query, used_hashes)
-    if local_hit:
-        used_hashes.add(SpriteManager._file_hash(local_hit))
-        print(f"  [visual {idx + 1}] Local match: {local_hit.name}")
-        return local_hit
-
+    """Always prioritizes a UNIQUE image per beat across active providers before reusing any local sprite."""
     kws = SpriteManager.extract_keywords(query, max_words=4)
     base_q = " ".join(kws) or query
     anchor_q = (
@@ -591,13 +598,19 @@ def fetch_beat_visual(
         q_str = q_map[q_mode]
         for url in fn(q_str):
             ext = ".png" if ".png" in url.lower().split("?")[0] else ".jpg"
-            out_file = SPRITE_CACHE / f"{slug}_{idx}{ext}"
+            out_file = SPRITE_CACHE / f"{slug}_{idx}_{label.lower()}{ext}"
             if _download_valid_image(url, out_file, used_hashes):
                 print(f"  [visual {idx + 1}] {label} '{q_str}' -> {out_file.name}")
                 return out_file
 
+    local_hit = SpriteManager.find_local_match(query, used_hashes)
+    if local_hit:
+        used_hashes.add(SpriteManager._file_hash(local_hit))
+        print(f"  [visual {idx + 1}] Unique local fallback: {local_hit.name}")
+        return local_hit
+
     print(
-        f"  [visual {idx + 1}] No image found for '{base_q}' — using clean gradient stage."
+        f"  [visual {idx + 1}] No unique image for '{base_q}' — using distinct gradient stage."
     )
     return None
 
@@ -605,25 +618,25 @@ def fetch_beat_visual(
 def make_fullbleed_frame(
     img_path: Optional[Path], accent: Tuple[int, int, int], beat_idx: int
 ) -> Image.Image:
-    ow = int(WIDTH * 1.15)
-    oh = int(HEIGHT * 1.15)
+    ow = int(WIDTH * 1.18)
+    oh = int(HEIGHT * 1.18)
     if img_path and img_path.exists():
         try:
             src = Image.open(img_path).convert("RGB")
             base = ImageOps.fit(src, (ow, oh), method=Image.LANCZOS)
-            return ImageEnhance.Contrast(base).enhance(1.06)
+            return ImageEnhance.Contrast(base).enhance(1.08)
         except Exception:
             pass
 
     base = Image.new("RGB", (ow, oh), (10, 14, 26))
     draw = ImageDraw.Draw(base)
     ar, ag, ab = accent
-    shift = (beat_idx * 18) % 50
+    shift = (beat_idx * 37) % 90
     for y in range(oh):
         t = y / float(oh)
-        r = int(10 + shift * 0.4 + ar * 0.14 * (1.0 - t))
-        g = int(14 + shift * 0.3 + ag * 0.12 * (1.0 - t))
-        b = int(28 + shift * 0.5 + ab * 0.16 * (1.0 - t))
+        r = int(10 + shift * 0.35 + ar * 0.15 * (1.0 - t))
+        g = int(14 + shift * 0.25 + ag * 0.13 * (1.0 - t))
+        b = int(26 + shift * 0.45 + ab * 0.17 * (1.0 - t))
         draw.line(
             [(0, y), (ow, y)],
             fill=(max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b))),
@@ -634,10 +647,10 @@ def make_fullbleed_frame(
 def build_bottom_vignette() -> Image.Image:
     vig = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
     draw = ImageDraw.Draw(vig)
-    start_y = int(HEIGHT * 0.50)
+    start_y = int(HEIGHT * 0.52)
     for y in range(start_y, HEIGHT):
         t = (y - start_y) / float(HEIGHT - start_y)
-        alpha = int(205 * (t**1.35))
+        alpha = int(210 * (t**1.35))
         draw.line([(0, y), (WIDTH, y)], fill=(0, 0, 0, alpha))
     return vig
 
@@ -660,15 +673,14 @@ def draw_safe_karaoke_captions(
     if not words:
         return
     is_vertical = HEIGHT > WIDTH
-    chunk_size = 4 if is_vertical else 7
-    max_line_w = int(WIDTH * 0.86)
+    chunk_size = 3 if is_vertical else 6
+    max_line_w = int(WIDTH * 0.84)
     chunk_start = (active_idx // chunk_size) * chunk_size
     chunk = [w.upper() for w in words[chunk_start : chunk_start + chunk_size]]
     local_active = active_idx - chunk_start
 
-    font_size = 76 if is_vertical else 60
-    font = load_font(font_size)
-    space_w = 22
+    font_size = 74 if is_vertical else 58
+    space_w = 20
     while font_size >= 38:
         font = load_font(font_size)
         widths = [draw.textbbox((0, 0), w, font=font)[2] for w in chunk]
@@ -677,6 +689,7 @@ def draw_safe_karaoke_captions(
             break
         font_size -= 6
 
+    font = load_font(font_size)
     widths = [draw.textbbox((0, 0), w, font=font)[2] for w in chunk]
     total_w = sum(widths) + space_w * max(0, len(chunk) - 1)
 
@@ -686,7 +699,7 @@ def draw_safe_karaoke_captions(
     else:
         lines = [(chunk, 0)]
 
-    base_y = int(HEIGHT * (0.72 if is_vertical else 0.78))
+    base_y = int(HEIGHT * (0.73 if is_vertical else 0.79))
     line_h = font_size + 18
 
     for l_idx, (line_words, offset) in enumerate(lines):
@@ -708,7 +721,8 @@ def draw_safe_karaoke_captions(
 
 
 async def synth_audio(text: str, voice: str, out_mp3: Path) -> None:
-    await edge_tts.Communicate(text, voice).save(str(out_mp3))
+    spoken = sanitize_spoken_text(text) or "Calm reflection."
+    await edge_tts.Communicate(spoken, voice).save(str(out_mp3))
 
 
 def get_duration(path: Path) -> float:
@@ -736,19 +750,19 @@ def render_camera_crop(overscan: Image.Image, camera: str, bt: float) -> Image.I
     et = ease_in_out_cubic(bt)
     ow, oh = overscan.size
     if camera == "zoom_out":
-        scale = 1.0 - 0.11 * et
+        scale = 1.0 - 0.12 * et
         cw, ch = int(WIDTH / scale), int(HEIGHT / scale)
         cx, cy = (ow - cw) // 2, (oh - ch) // 2
     elif camera == "pan_right":
-        cw, ch = WIDTH + 20, HEIGHT + 36
+        cw, ch = WIDTH + 24, HEIGHT + 40
         cx = int((ow - cw) * et)
         cy = (oh - ch) // 2
     elif camera == "pan_left":
-        cw, ch = WIDTH + 20, HEIGHT + 36
+        cw, ch = WIDTH + 24, HEIGHT + 40
         cx = int((ow - cw) * (1.0 - et))
         cy = (oh - ch) // 2
     else:
-        scale = 0.89 + 0.11 * et
+        scale = 0.88 + 0.12 * et
         cw, ch = int(WIDTH / scale), int(HEIGHT / scale)
         cx, cy = (ow - cw) // 2, (oh - ch) // 2
     cx = max(0, min(ow - cw, cx))
@@ -764,7 +778,6 @@ def generate_media(
     domain: str = "general",
     voice: str = "en-US-AndrewNeural",
 ) -> Path:
-    """Primary entry point for the new headless Multi-API Engine v11."""
     global WIDTH, HEIGHT
     load_env_file()
     ct, fmt, WIDTH, HEIGHT = resolve_content_format(content_type)
@@ -791,13 +804,6 @@ def generate_media(
         int(raw_accent[2]) if len(raw_accent) > 2 else 21,
     )
 
-    print("\n" + "=" * 68)
-    print(
-        f"SOURCE: {plan.get('source', 'unknown').upper()} | TYPE: {ct.upper()} ({fmt}) | BEATS: {len(beats)} @ {FPS} FPS"
-    )
-    print(json.dumps(plan, indent=2, ensure_ascii=False))
-    print("=" * 68 + "\n")
-
     store = AutonomyStore()
     row_id = store.log_gemini(
         domain, f"engine_v11_{ct}", prompt, json.dumps(plan, ensure_ascii=False)
@@ -809,8 +815,13 @@ def generate_media(
     total_dur = 0.0
 
     for i, beat in enumerate(beats):
-        narration = (beat.get("narration") or "").strip()
-        query = (beat.get("sprite_query") or topic_clean).strip()
+        narration = (
+            sanitize_spoken_text(beat.get("narration") or "")
+            or f"Reflection on {topic_clean}."
+        )
+        query = (
+            sanitize_spoken_text(beat.get("sprite_query") or topic_clean) or topic_clean
+        )
         camera = beat.get("camera") or ("zoom_in" if i % 2 == 0 else "pan_right")
         img_path = fetch_beat_visual(
             query, i, used_hashes, topic_anchor=topic_clean, providers=providers
@@ -891,14 +902,10 @@ def generate_media(
     ]
     proc = subprocess.Popen(ff_cmd, stdin=subprocess.PIPE)
     vignette = build_bottom_vignette()
-    physics = PhysicsField25D(width=WIDTH, height=HEIGHT, num_nodes=24)
+    physics = PhysicsField25D(width=WIDTH, height=HEIGHT, num_nodes=18)
     trans_frames = max(1, int(TRANSITION_SEC * FPS))
 
-    print(
-        f"[render] Streaming {int(total_dur * FPS)} {ct.upper()} ({fmt}) frames @ {FPS} FPS ({total_dur:.1f}s)..."
-    )
     prev_last_frame: Optional[Image.Image] = None
-
     for b_idx, item in enumerate(prepared):
         physics.trigger_beat_pulse()
         n_frames = max(1, int(item["dur"] * FPS))
@@ -926,10 +933,6 @@ def generate_media(
             if f == n_frames - 1:
                 prev_last_frame = render_camera_crop(overscan, camera, bt)
 
-        print(
-            f"  [beat {b_idx + 1}/{len(prepared)}] {n_frames} frames | {camera:<9} | {' '.join(words[:5])}..."
-        )
-
     assert proc.stdin is not None
     proc.stdin.close()
     proc.wait()
@@ -945,13 +948,12 @@ def generate_with_fallback(
     content_type: str = "short",
     domain: str = "general",
 ) -> Path:
-    """Runs the new Headless Multi-API Engine v11 first; falls back to legacy VideoEngine only on error."""
     ct, fmt, w, h = resolve_content_format(content_type)
     try:
         return generate_media(prompt=prompt, content_type=ct, domain=domain)
     except Exception as exc:
         print(
-            f"[fallback] Primary v11 engine failed ({exc}) — falling back to legacy VideoEngine ({fmt}, {w}x{h})."
+            f"[fallback] Primary v11 engine failed ({exc}) -> legacy VideoEngine ({fmt}, {w}x{h})."
         )
         from omnicreator.production.video_engine import VideoEngine
 
@@ -990,4 +992,4 @@ if __name__ == "__main__":
     main()
 
 
-""" [Block (1) End : Headless Multi-API Engine v11 (Strict short=9:16 / video=16:9 + Legacy Fallback)]"""
+""" [Block (1) End : Headless Multi-API Engine v11 (Clean Spoken Script + Per-Beat Unique Visuals + 9:16/16:9 Safe Framing)]"""
