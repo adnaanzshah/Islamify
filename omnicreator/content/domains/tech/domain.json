@@ -1,0 +1,11 @@
+{
+  "domain": "tech",
+  "label": "Tech Pulse Daily",
+  "tts_voice": "en-US-AndrewNeural",
+  "uses_quran": false,
+  "sprite_style": "dynamic 2.5d minimal",
+  "default_hashtags": [
+    "#Shorts",
+    "#tech"
+  ]
+}
