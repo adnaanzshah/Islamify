@@ -810,7 +810,6 @@ def run_cloud_batch(
             f"[cloud:{channel_handle}] X AI content_ideas pool ready: {added_ideas} total idea(s)."
         )
 
-    # Channel-isolated pillar offset so two separate satellites don't pick the same pillar/order
     channel_seed = sum(ord(ch) for ch in (channel_handle or "default"))
     pillars = ["series", "x_ai", "sunnah"]
     existing_utc_dates: List[datetime] = list(buffer_info.get("future_dates") or [])
@@ -897,10 +896,25 @@ def run_cloud_batch(
                 channel_handle=channel_handle,
             )
 
-            # Quran/Islamify verses MUST recite the actual Arabic verse via QuranAPI + render Arabic text
-            is_quran_verse = bool((ayah_data.get("arabic") or "").strip()) and surah > 0
-
-            if is_quran_verse:
+            # PRIMARY: Always run the new v11 Headless Multi-API Engine first
+            clean_prompt = _clean_for_speech(
+                f"{ayah_data.get('surah_name', '')}. {spoken_intro} {spoken_english}",
+                channel_name=channel_name,
+                channel_handle=channel_handle,
+            )
+            try:
+                out_path = v11_generate_media(
+                    prompt=clean_prompt,
+                    content_type=active_type,
+                    domain="islamify",
+                )
+                dur = studio.video_engine._probe_duration(out_path) or float(target_dur)
+                engine_used = f"v11-headless ({active_type})"
+            except Exception as v11_exc:
+                # FALLBACK ONLY: Legacy VideoEngine
+                print(
+                    f"[cloud:{channel_handle}] v11 engine failed ({v11_exc}) -> FALLBACK legacy VideoEngine"
+                )
                 out_path, dur = studio.video_engine.render_video(
                     ayah_data=ayah_data,
                     quran_api=studio.quran_api,
@@ -911,53 +925,14 @@ def run_cloud_batch(
                     strict_duration=True,
                     voice="random",
                     reciter=reciter,
-                    intro_text=spoken_intro
-                    or f"Surah {ayah_data.get('surah_name', '')}",
+                    intro_text=spoken_intro,
                     english_text=spoken_english,
                     extra_sprite_topics=rl_winning_tags,
                     channel_name=channel_name,
                     channel_handle=channel_handle,
                     progress_cb=lambda msg: print(f"  -> {msg}"),
                 )
-                engine_used = f"quran-reciter ({active_type})"
-            else:
-                clean_prompt = _clean_for_speech(
-                    f"{ayah_data.get('surah_name', '')}. {spoken_intro} {spoken_english}",
-                    channel_name=channel_name,
-                    channel_handle=channel_handle,
-                )
-                try:
-                    out_path = v11_generate_media(
-                        prompt=clean_prompt,
-                        content_type=active_type,
-                        domain="islamify",
-                    )
-                    dur = studio.video_engine._probe_duration(out_path) or float(
-                        target_dur
-                    )
-                    engine_used = f"v11-headless ({active_type})"
-                except Exception as v11_exc:
-                    print(
-                        f"[cloud:{channel_handle}] v11 engine failed ({v11_exc}) -> fallback VideoEngine"
-                    )
-                    out_path, dur = studio.video_engine.render_video(
-                        ayah_data=ayah_data,
-                        quran_api=studio.quran_api,
-                        content_type=active_type,
-                        width=out_w,
-                        height=out_h,
-                        target_duration=target_dur,
-                        strict_duration=True,
-                        voice="random",
-                        reciter=reciter,
-                        intro_text=spoken_intro,
-                        english_text=spoken_english,
-                        extra_sprite_topics=rl_winning_tags,
-                        channel_name=channel_name,
-                        channel_handle=channel_handle,
-                        progress_cb=lambda msg: print(f"  -> {msg}"),
-                    )
-                    engine_used = f"fallback-legacy ({active_type})"
+                engine_used = f"fallback-legacy ({active_type})"
 
             print(
                 f"[cloud:{channel_handle}] Rendered via {engine_used}: {out_path.name} ({dur}s) | {seo_meta['title']}"
