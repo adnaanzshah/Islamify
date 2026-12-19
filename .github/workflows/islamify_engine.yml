@@ -3,6 +3,10 @@ name: OmniCreator Master Cloud Engine
 on:
   workflow_call:
     inputs:
+      content_type:
+        type: string
+        required: false
+        default: "short"
       upload_mode:
         type: string
         required: false
@@ -23,11 +27,37 @@ on:
       DISCORD_WEBHOOK_URL:
         required: false
       YT_CLIENT_SECRET_JSON:
-        required: true
+        required: false
       YT_TOKEN_JSON:
-        required: true
+        required: false
+      GEMINI_API_KEY:
+        required: false
+      GEMINI_API_KEY_1:
+        required: false
+      GEMINI_API_KEY_2:
+        required: false
+      GEMINI_API_KEY_3:
+        required: false
+      GEMINI_API_KEY_4:
+        required: false
+      GEMINI_API_KEY_5:
+        required: false
+      UNSPLASH_ACCESS_KEY:
+        required: false
+      PIXABAY_API_KEY:
+        required: false
+      SERPER_API_KEY:
+        required: false
   workflow_dispatch:
     inputs:
+      content_type:
+        description: "Choose 'short' (9:16 vertical) or 'video' (16:9 widescreen)"
+        required: true
+        type: choice
+        default: "short"
+        options:
+          - "short"
+          - "video"
       upload_mode:
         description: "Choose 'auto' (uses 7-day buffer) or 'custom' (uses the number below)"
         required: true
@@ -185,8 +215,17 @@ jobs:
           YT_CLIENT_SECRET_JSON: ${{ secrets.YT_CLIENT_SECRET_JSON }}
           YT_TOKEN_JSON: ${{ secrets.YT_TOKEN_JSON }}
         run: |
-          [ -n "$YT_CLIENT_SECRET_JSON" ] && printf '%s' "$YT_CLIENT_SECRET_JSON" > engine/client_secret.json
-          [ -n "$YT_TOKEN_JSON" ] && printf '%s' "$YT_TOKEN_JSON" > engine/token.json
+          set -e
+          if [ -n "$YT_CLIENT_SECRET_JSON" ]; then
+            printf '%s' "$YT_CLIENT_SECRET_JSON" > engine/client_secret.json
+          else
+            echo "[warn] YT_CLIENT_SECRET_JSON not set on calling repo; upload will skip/fail if OAuth required."
+          fi
+          if [ -n "$YT_TOKEN_JSON" ]; then
+            printf '%s' "$YT_TOKEN_JSON" > engine/token.json
+          else
+            echo "[warn] YT_TOKEN_JSON not set on calling repo; upload will skip/fail if OAuth required."
+          fi
 
       - name: Run master cloud publisher
         id: runner
@@ -194,6 +233,16 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}/engine
           OMNICREATOR_WORKSPACE: ${{ github.workspace }}/engine
+          CONTENT_TYPE: ${{ inputs.content_type }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_1: ${{ secrets.GEMINI_API_KEY_1 }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+          GEMINI_API_KEY_4: ${{ secrets.GEMINI_API_KEY_4 }}
+          GEMINI_API_KEY_5: ${{ secrets.GEMINI_API_KEY_5 }}
+          UNSPLASH_ACCESS_KEY: ${{ secrets.UNSPLASH_ACCESS_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
         run: |
           set -e
           if [ "${{ inputs.upload_mode }}" = "custom" ]; then
@@ -203,7 +252,7 @@ jobs:
           fi
           FORCE_FLAG=""
           [ "${{ inputs.force_run }}" = "true" ] && FORCE_FLAG="--force"
-          echo "[trace] cloud_runner -> engine/cloud_runner.py (mode=${{ inputs.upload_mode }}, count=$COUNT_ARG, force=${{ inputs.force_run }})"
+          echo "[trace] cloud_runner -> engine/cloud_runner.py (type=${CONTENT_TYPE:-short}, mode=${{ inputs.upload_mode }}, count=$COUNT_ARG, force=${{ inputs.force_run }})"
           .venv/bin/python cloud_runner.py --count "$COUNT_ARG" $FORCE_FLAG
           echo "status=OK" >> "$GITHUB_OUTPUT"
           echo "summary=${CHANNEL_NAME:-Channel} (${CHANNEL_HANDLE:-}) completed cycle" >> "$GITHUB_OUTPUT"
