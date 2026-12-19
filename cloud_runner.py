@@ -673,12 +673,21 @@ def _build_pillar_item(
 
 """ [Block (5) End : Audits & Pillar Item Builder]"""
 
-
 """ [Block (6) Start : Main Batch Execution & Entry/Exit Points]"""
 
 
+def _resolve_run_dimensions(content_type: str) -> Tuple[str, int, int]:
+    ct = (content_type or os.environ.get("CONTENT_TYPE") or "short").strip().lower()
+    if ct == "video":
+        return "video", 1920, 1080
+    return "short", 1080, 1920
+
+
 def run_cloud_batch(
-    override_count: int = -1, dry_run: bool = False, force_run: bool = False
+    override_count: int = -1,
+    dry_run: bool = False,
+    force_run: bool = False,
+    content_type: Optional[str] = None,
 ) -> Dict[str, Any]:
     run_t0 = time.monotonic()
     cfg = read_config()
@@ -688,6 +697,10 @@ def run_cloud_batch(
     channel_name = cfg["CHANNEL_NAME"]
     channel_handle = cfg["CHANNEL_HANDLE"]
     reciter_pool = _get_reciter_pool(cfg)
+    active_type, out_w, out_h = _resolve_run_dimensions(
+        content_type or os.environ.get("CONTENT_TYPE") or "short"
+    )
+    engine_used = "pending"
     prune_sprite_queue_fifo(db_store, max_keep=MAX_CACHED_SPRITES)
     should_upload = (
         bool(cfg.get("UPLOAD_TO_YOUTUBE", True))
@@ -716,7 +729,7 @@ def run_cloud_batch(
 
     if force_run:
         print(
-            f"[cloud:{channel_handle}] FORCE_RUN=true — running 1 video now (upload={should_upload})."
+            f"[cloud:{channel_handle}] FORCE_RUN=true — running 1 {active_type} ({out_w}x{out_h}) now (upload={should_upload})."
         )
         count = 1
         daily_target = max(daily_target, cfg["UPLOADED_TODAY"] + 1)
@@ -818,6 +831,8 @@ def run_cloud_batch(
     last_run_elapsed_sec = ""
 
     try:
+        from sandbox_prompt import generate_media as v11_generate_media
+
         for idx in range(count):
             pillar = pillars[(cfg["SLOT_INDEX_TODAY"] + idx) % len(pillars)]
             publish_ist = (
@@ -831,40 +846,59 @@ def run_cloud_batch(
             surah, ayah = ayah_data["surah"], ayah_data["ayah"]
             ayah_data.setdefault("reference", f"{surah}:{ayah}")
             print(
-                f"[cloud:{channel_handle}] [{idx + 1}/{count} | Pillar={pillar} | Reciter={reciter}] "
+                f"[cloud:{channel_handle}] [{idx + 1}/{count} | Type={active_type} ({out_w}x{out_h}) | Pillar={pillar} | Reciter={reciter}] "
                 f"Surah {surah}:{ayah} -> {publish_ist.strftime('%d/%m %I:%M %p IST') if publish_ist else mode}"
             )
             script = studio.script_bot.build_script(ayah_data, duration=duration)
             seo_meta = studio.seo_bot.optimize(
                 ayah_data,
-                content_type="short",
+                content_type=active_type,
                 custom_title=custom_title,
                 rl_pattern=rl_pattern,
                 rl_avoid_pattern=rl_avoid_pattern,
                 rl_winning_tags=rl_winning_tags,
             )
             target_dur = 28 if is_summary else duration
-            out_path, dur = studio.video_engine.render_video(
-                ayah_data=ayah_data,
-                quran_api=studio.quran_api,
-                content_type="short",
-                width=1080,
-                height=1920,
-                target_duration=target_dur,
-                strict_duration=True,
-                voice="random",
-                reciter=reciter,
-                intro_text=script["intro_text"],
-                english_text=ayah_data["english"]
-                if pillar == "sunnah" or is_summary
-                else script["english_text"],
-                extra_sprite_topics=rl_winning_tags,
-                channel_name=channel_name,
-                channel_handle=channel_handle,
-                progress_cb=lambda msg: print(f"  -> {msg}"),
+            spoken_english = (
+                ayah_data.get("english")
+                if (pillar == "sunnah" or is_summary)
+                else script.get("english_text") or ayah_data.get("english", "")
             )
+            prompt_text = f"{seo_meta['title']}. {script.get('intro_text', '')} {spoken_english}".strip()
+
+            try:
+                out_path = v11_generate_media(
+                    prompt=prompt_text,
+                    content_type=active_type,
+                    domain="islamify",
+                )
+                dur = studio.video_engine._probe_duration(out_path) or float(target_dur)
+                engine_used = f"v11-headless ({active_type})"
+            except Exception as v11_exc:
+                print(
+                    f"[cloud:{channel_handle}] v11 engine failed ({v11_exc}) -> fallback VideoEngine"
+                )
+                out_path, dur = studio.video_engine.render_video(
+                    ayah_data=ayah_data,
+                    quran_api=studio.quran_api,
+                    content_type=active_type,
+                    width=out_w,
+                    height=out_h,
+                    target_duration=target_dur,
+                    strict_duration=True,
+                    voice="random",
+                    reciter=reciter,
+                    intro_text=script["intro_text"],
+                    english_text=spoken_english,
+                    extra_sprite_topics=rl_winning_tags,
+                    channel_name=channel_name,
+                    channel_handle=channel_handle,
+                    progress_cb=lambda msg: print(f"  -> {msg}"),
+                )
+                engine_used = f"fallback-legacy ({active_type})"
+
             print(
-                f"[cloud:{channel_handle}] Rendered {out_path.name} ({dur}s) | {seo_meta['title']}"
+                f"[cloud:{channel_handle}] Rendered via {engine_used}: {out_path.name} ({dur}s) | {seo_meta['title']}"
             )
             if is_local_only:
                 last_video = f"[LOCAL] {out_path.name} | {seo_meta['title']}"
@@ -876,7 +910,7 @@ def run_cloud_batch(
                 last_scheduled_ist = "local-only"
                 last_run_elapsed_sec = f"{round(time.monotonic() - run_t0, 1)}s"
                 uploaded_ok += 1
-                last_result = f"Completed {uploaded_ok}/{count} (UPLOAD_TO_YOUTUBE=false — saved locally)"
+                last_result = f"Completed {uploaded_ok}/{count} via {engine_used} (UPLOAD_TO_YOUTUBE=false — saved locally)"
                 continue
 
             playlist_name = (
@@ -920,7 +954,7 @@ def run_cloud_batch(
                     pillar,
                 )
                 last_run_elapsed_sec = f"{round(time.monotonic() - run_t0, 1)}s"
-                last_result = f"Uploaded {uploaded_ok}/{count} ({pillar} -> {when_str} | {cfg['UPLOADED_TODAY']}/{daily_target} today)"
+                last_result = f"Uploaded {uploaded_ok}/{count} via {engine_used} ({pillar} -> {when_str} | {cfg['UPLOADED_TODAY']}/{daily_target} today)"
                 print(
                     f"[cloud:{channel_handle}] Uploaded OK -> {last_video_url} ({when_str})"
                 )
@@ -934,6 +968,8 @@ def run_cloud_batch(
                     pillar=pillar,
                     duration_sec=dur,
                     publish_mode=mode,
+                    engine_used=engine_used,
+                    content_type=active_type,
                 )
             else:
                 last_error = str(res.get("error", "Unknown upload error"))
@@ -946,7 +982,7 @@ def run_cloud_batch(
         if last_error and uploaded_ok < count:
             last_result = f"Completed {uploaded_ok}/{count} this run{force_tag} | ERROR: {last_error[:180]}"
         else:
-            last_result = f"Completed {uploaded_ok}/{count} this run{force_tag} ({cfg['UPLOADED_TODAY']}/{daily_target} today, target +{ahead_days}d buffer)"
+            last_result = f"Completed {uploaded_ok}/{count} this run{force_tag} via {engine_used} ({cfg['UPLOADED_TODAY']}/{daily_target} today, target +{ahead_days}d buffer)"
     except Exception as exc:
         ISSUES.push_issue("cloud_runner_batch", "Unhandled batch error", exc)
         last_result = f"FAILED: {exc}"
@@ -970,8 +1006,30 @@ def run_cloud_batch(
             last_pillar=last_pillar,
             last_run_elapsed_sec=last_run_elapsed_sec,
         )
+        if engine_used != "pending":
+            try:
+                txt = CONFIG_FILE.read_text(encoding="utf-8")
+                line = f"ENGINE_USED={engine_used}"
+                if "ENGINE_USED=" in txt:
+                    txt = (
+                        "\n".join(
+                            line if l.startswith("ENGINE_USED=") else l
+                            for l in txt.splitlines()
+                        )
+                        + "\n"
+                    )
+                else:
+                    txt = txt.rstrip() + "\n" + line + "\n"
+                CONFIG_FILE.write_text(txt, encoding="utf-8")
+            except Exception:
+                pass
         print(f"[cloud:{channel_handle}] Updated studio_config.txt -> {last_result}")
-    return exit_point(result=last_result, uploaded=uploaded_ok, url=last_video_url)
+    return exit_point(
+        result=last_result,
+        uploaded=uploaded_ok,
+        url=last_video_url,
+        engine_used=engine_used,
+    )
 
 
 def entry_point(**payload: Any) -> Dict[str, Any]:
@@ -979,6 +1037,7 @@ def entry_point(**payload: Any) -> Dict[str, Any]:
         override_count=int(payload.get("count", -1)),
         dry_run=bool(payload.get("dry_run", False)),
         force_run=bool(payload.get("force", False)),
+        content_type=payload.get("content_type"),
     )
 
 
@@ -999,8 +1058,17 @@ if __name__ == "__main__":
         action="store_true",
         help="Bypass daily upload limit and run 1 video now",
     )
+    parser.add_argument(
+        "--type",
+        choices=["short", "video"],
+        default=os.environ.get("CONTENT_TYPE", "short"),
+        help="Content format: short (9:16) or video (16:9)",
+    )
     args = parser.parse_args()
     run_cloud_batch(
-        override_count=args.count, dry_run=args.dry_run, force_run=args.force
+        override_count=args.count,
+        dry_run=args.dry_run,
+        force_run=args.force,
+        content_type=args.type,
     )
 """ [Block (6) End : Main Batch Execution & Entry/Exit Points]"""

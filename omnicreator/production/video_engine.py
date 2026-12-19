@@ -745,7 +745,6 @@ class VideoEngine:
         from PIL import features
 
         if features.check("raqm"):
-            # Pillow + HarfBuzz/FriBidi already shapes & reverses Arabic natively.
             return text
         return get_display(arabic_reshaper.reshape(text), base_dir="R")
 
@@ -1202,12 +1201,12 @@ class VideoEngine:
                         )
                 elif sc["type"] == "english_reciter":
                     try:
-                        quran_api.download_ayah_audio(
-                            surah, ayah, ENGLISH_RECITER_ID, sc["mp3"]
-                        )
-                    except Exception:
                         asyncio.run(
                             self._synthesize_tts(sc["narration"], voice, sc["mp3"])
+                        )
+                    except Exception:
+                        quran_api.download_ayah_audio(
+                            surah, ayah, ENGLISH_RECITER_ID, sc["mp3"]
                         )
                 else:
                     asyncio.run(self._synthesize_tts(sc["narration"], voice, sc["mp3"]))

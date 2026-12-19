@@ -252,8 +252,42 @@ jobs:
           fi
           FORCE_FLAG=""
           [ "${{ inputs.force_run }}" = "true" ] && FORCE_FLAG="--force"
-          echo "[trace] cloud_runner -> engine/cloud_runner.py (type=${CONTENT_TYPE:-short}, mode=${{ inputs.upload_mode }}, count=$COUNT_ARG, force=${{ inputs.force_run }})"
+          CT="${CONTENT_TYPE:-short}"
+          FMT="9:16"
+          [ "$CT" = "video" ] && FMT="16:9"
+          echo "[trace] cloud_runner -> engine/cloud_runner.py (type=$CT, format=$FMT, mode=${{ inputs.upload_mode }}, count=$COUNT_ARG, force=${{ inputs.force_run }})"
+          ENGINE_USED="fallback-legacy"
+          if .venv/bin/python - << 'PY'
+          import os, sys
+          sys.path.insert(0, ".")
+          try:
+              import sandbox_prompt
+              ok = hasattr(sandbox_prompt, "generate_with_fallback")
+              print(f"[engine-check] v11_available={ok} content_type={os.environ.get('CONTENT_TYPE', 'short')}")
+              sys.exit(0 if ok else 1)
+          except Exception as exc:
+              print(f"[engine-check] v11_unavailable={exc}")
+              sys.exit(1)
+          PY
+          then
+            ENGINE_USED="v11-headless (fallback ready)"
+          fi
           .venv/bin/python cloud_runner.py --count "$COUNT_ARG" $FORCE_FLAG
+          echo "ENGINE_USED=$ENGINE_USED" >> "$GITHUB_ENV"
+          echo "CONTENT_FORMAT=$FMT" >> "$GITHUB_ENV"
+          python3 - << 'PY'
+          import os
+          from pathlib import Path
+          cfg = Path("studio_config.txt")
+          txt = cfg.read_text(encoding="utf-8") if cfg.exists() else ""
+          line = f"ENGINE_USED={os.environ.get('ENGINE_USED', 'fallback-legacy')} ({os.environ.get('CONTENT_TYPE', 'short')} / {os.environ.get('CONTENT_FORMAT', '9:16')})"
+          if "[LIVE_STATUS]" in txt:
+              if "ENGINE_USED=" in txt:
+                  txt = "\n".join(line if l.startswith("ENGINE_USED=") else l for l in txt.splitlines()) + "\n"
+              else:
+                  txt = txt.rstrip() + "\n" + line + "\n"
+              cfg.write_text(txt, encoding="utf-8")
+          PY
           echo "status=OK" >> "$GITHUB_OUTPUT"
           echo "summary=${CHANNEL_NAME:-Channel} (${CHANNEL_HANDLE:-}) completed cycle" >> "$GITHUB_OUTPUT"
 
@@ -284,6 +318,9 @@ jobs:
         if: always()
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          ENGINE_USED: ${{ env.ENGINE_USED }}
+          CONTENT_TYPE: ${{ inputs.content_type }}
+          CONTENT_FORMAT: ${{ env.CONTENT_FORMAT }}
         run: |
           [ -z "$DISCORD_WEBHOOK_URL" ] && exit 0
           export STATUS_TEXT="SUCCESS"
@@ -300,11 +337,15 @@ jobs:
           url = f"https://github.com/{repo}/actions/runs/{run_id}"
           kv = dict(ln.split("=", 1) for ln in body.splitlines() if "=" in ln)
           kv = {k.strip(): v.strip() for k, v in kv.items()}
+          engine_val = kv.get("ENGINE_USED") or os.environ.get("ENGINE_USED") or "fallback-legacy"
+          fmt_val = os.environ.get("CONTENT_FORMAT") or ("16:9" if os.environ.get("CONTENT_TYPE") == "video" else "9:16")
           note = kv.get("DAILY_NOTE", "")
           color = 0x22C55E if status == "SUCCESS" else 0xEF4444
           if status == "SUCCESS" and note:
               color = 0xF59E0B
           fields = [
+              {"name": "Engine", "value": f"`{engine_val}`", "inline": True},
+              {"name": "Format", "value": f"`{os.environ.get('CONTENT_TYPE', 'short')} ({fmt_val})`", "inline": True},
               {"name": "Video", "value": kv.get("LAST_UPLOADED_VIDEO", "N/A")[:256], "inline": False},
               {"name": "Scheduled (IST)", "value": f"`{kv.get('LAST_SCHEDULED_IST', 'N/A')}`", "inline": True},
               {"name": "Pillar", "value": f"`{kv.get('LAST_PILLAR', 'N/A')}`", "inline": True},
