@@ -1,11 +1,13 @@
-"""[Block (1) Start : Headless Multi-API Engine v11 (Clean Spoken Script + Per-Beat Unique Visuals + 9:16/16:9 Safe Framing)]"""
+"""[Block (1) Start : Headless Multi-API Engine v12 (3-Tier Sprite Stack + 2D Motion Sprites + Real Arabic/Reciter + Channel Isolation)]"""
 
 import asyncio
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
+import random
 import re
 import shutil
 import subprocess
@@ -15,17 +17,27 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+import arabic_reshaper
+from bidi.algorithm import get_display
 import edge_tts
-from PIL import Image, ImageDraw, ImageEnhance, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 from omnicreator.data.autonomy_store import AutonomyStore
 from omnicreator.production.hub import PhysicsField25D
 
 ENV_FILE = Path(r"C:\SandBox\Projects\.env")
 OUT_DIR = Path("outputs") / "sandbox"
-SPRITE_CACHE = OUT_DIR / "sprites"
+SPRITE_ROOT = OUT_DIR / "sprites"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
-SPRITE_CACHE.mkdir(parents=True, exist_ok=True)
+SPRITE_ROOT.mkdir(parents=True, exist_ok=True)
+
+_ROOT = Path(__file__).resolve().parent
+AMIRI_FONT_CANDIDATES = [
+    _ROOT / "Amiri" / "Amiri-Bold.ttf",
+    _ROOT / "Amiri" / "Amiri-Regular.ttf",
+    Path("Amiri") / "Amiri-Bold.ttf",
+    Path("Amiri") / "Amiri-Regular.ttf",
+]
 
 WIDTH, HEIGHT = 1080, 1920
 FPS = 30
@@ -104,6 +116,7 @@ STOP_WORDS = {
     "quran",
     "surah",
     "ayah",
+    "reflections",
 }
 
 BOILERPLATE_PHRASES = (
@@ -113,11 +126,10 @@ BOILERPLATE_PHRASES = (
     "follow for more",
 )
 
-USER_AGENT = "OmniCoreHeadless/11.2 (https://github.com/adnaanzshah/omnicore)"
+USER_AGENT = "OmniCoreHeadless/12.0 (https://github.com/adnaanzshah/omnicore)"
 
 
 def resolve_content_format(content_type: str) -> Tuple[str, str, int, int]:
-    """Strictly maps content_type ('short' or 'video') to non-overlapping aspect ratios."""
     ct = (content_type or "").strip().lower()
     if ct == "short":
         return "short", "9:16", 1080, 1920
@@ -128,8 +140,7 @@ def resolve_content_format(content_type: str) -> Tuple[str, str, int, int]:
     )
 
 
-def sanitize_spoken_text(text: str) -> str:
-    """Strips hashtags, URLs, metadata pipes, and boilerplate filler before TTS or captions."""
+def sanitize_spoken_text(text: str, extra_strip: Tuple[str, ...] = ()) -> str:
     cleaned = re.sub(r"https?://\S+", "", text or "")
     cleaned = re.sub(r"#\w+", "", cleaned)
     cleaned = re.sub(
@@ -140,10 +151,11 @@ def sanitize_spoken_text(text: str) -> str:
     )
     cleaned = re.sub(r"\b\d{1,3}:\d{1,3}(?:-\d{1,3})?\b", "", cleaned)
     cleaned = cleaned.replace("|", " ")
-    low = cleaned.lower()
+    for tok in ("islamify-ai", "islamify-reflections", "islamify", *extra_strip):
+        if tok:
+            cleaned = re.sub(re.escape(tok), "", cleaned, flags=re.IGNORECASE)
     for bp in BOILERPLATE_PHRASES:
-        if bp in low:
-            cleaned = re.sub(re.escape(bp), "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(re.escape(bp), "", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\s+", " ", cleaned).strip(" .,-–—")
     return cleaned
 
@@ -170,65 +182,158 @@ def get_gemini_keys() -> List[str]:
     return keys
 
 
-class SpriteManager:
-    """Deduplicates outputs/sandbox/sprites/ by MD5 hash and extracts clean search keywords."""
+class SpriteStackManager:
+    """
+    Channel-isolated 3-tier sprite stack:
+      stack_0 (fresh) -> stack_1 (used once) -> stack_2 (used twice) -> recycle to stack_0.
+    Ensures every sprite in stack_0 is used before any sprite is reused.
+    """
+
+    def __init__(self, channel_slug: str = "default") -> None:
+        safe_slug = (
+            re.sub(r"[^a-z0-9_-]+", "_", (channel_slug or "default").lower()).strip("_")
+            or "default"
+        )
+        self.base_dir = SPRITE_ROOT / safe_slug
+        self.stacks = [
+            self.base_dir / "stack_0",
+            self.base_dir / "stack_1",
+            self.base_dir / "stack_2",
+        ]
+        for s in self.stacks:
+            s.mkdir(parents=True, exist_ok=True)
+        self.audit_and_clean()
 
     @staticmethod
     def _file_hash(path: Path) -> str:
         return hashlib.md5(path.read_bytes()).hexdigest()
 
-    @classmethod
-    def audit_and_clean(cls, cache_dir: Path = SPRITE_CACHE) -> None:
-        seen_hashes: Dict[str, Path] = {}
-        removed = 0
-        for f in sorted(cache_dir.glob("*")):
-            if not f.is_file() or f.suffix.lower() not in (
-                ".jpg",
-                ".jpeg",
-                ".png",
-                ".webp",
-            ):
-                continue
-            if f.stat().st_size < 10_000:
-                f.unlink(missing_ok=True)
-                removed += 1
-                continue
-            h = cls._file_hash(f)
-            if h in seen_hashes:
-                f.unlink(missing_ok=True)
-                removed += 1
-            else:
-                seen_hashes[h] = f
-        if removed:
-            print(
-                f"[sprite-mgr] Cleanup complete: removed {removed} duplicate/tiny sprites."
-            )
-
     @staticmethod
     def extract_keywords(query: str, max_words: int = 4) -> List[str]:
-        tokens = re.findall(r"[a-z0-9]+", query.lower())
+        tokens = re.findall(r"[a-z0-9]+", (query or "").lower())
         meaningful = [t for t in tokens if len(t) > 2 and t not in STOP_WORDS]
         return meaningful[:max_words] if meaningful else tokens[:max_words]
 
-    @classmethod
-    def find_local_match(cls, query: str, used_hashes: set) -> Optional[Path]:
-        kws = cls.extract_keywords(query, max_words=3)
-        if not kws:
-            return None
-        for f in sorted(SPRITE_CACHE.glob("*")):
-            if not f.is_file() or f.suffix.lower() not in (
-                ".png",
-                ".webp",
-                ".jpg",
-                ".jpeg",
-            ):
-                continue
-            name_tokens = set(re.findall(r"[a-z0-9]+", f.stem.lower()))
-            if all(k in name_tokens for k in kws):
-                h = cls._file_hash(f)
+    def audit_and_clean(self) -> None:
+        seen_hashes: Dict[str, Path] = {}
+        for s_dir in self.stacks:
+            for f in sorted(s_dir.glob("*")):
+                if not f.is_file() or f.suffix.lower() not in (
+                    ".jpg",
+                    ".jpeg",
+                    ".png",
+                    ".webp",
+                ):
+                    continue
+                if f.stat().st_size < 4_000:
+                    f.unlink(missing_ok=True)
+                    continue
+                h = self._file_hash(f)
+                if h in seen_hashes:
+                    f.unlink(missing_ok=True)
+                else:
+                    seen_hashes[h] = f
+
+    def _list_stack(self, idx: int) -> List[Path]:
+        return [
+            f
+            for f in sorted(self.stacks[idx].glob("*"))
+            if f.is_file() and f.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")
+        ]
+
+    def _promote_file(self, path: Path, from_idx: int) -> Path:
+        next_idx = (from_idx + 1) % 3
+        dst = self.stacks[next_idx] / path.name
+        if dst.exists():
+            dst = (
+                self.stacks[next_idx]
+                / f"{path.stem}_{random.randint(100, 999)}{path.suffix}"
+            )
+        try:
+            shutil.move(str(path), str(dst))
+            return dst
+        except Exception:
+            return path
+
+    def pop_next_background(self, used_hashes: set) -> Optional[Path]:
+        for s_idx in range(3):
+            candidates = self._list_stack(s_idx)
+            random.shuffle(candidates)
+            for f in candidates:
+                h = self._file_hash(f)
                 if h not in used_hashes:
-                    return f
+                    used_hashes.add(h)
+                    return self._promote_file(f, s_idx)
         return None
+
+    def create_2d_overlay_sprite(
+        self, seed_key: str, accent: Tuple[int, int, int]
+    ) -> Path:
+        rng = random.Random(hash(seed_key) & 0xFFFFFFFF)
+        size = 220
+        img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(img)
+        cx, cy = size // 2, size // 2
+        shape = rng.choice(["crescent", "orb", "diamond", "ring", "starburst"])
+        if shape == "crescent":
+            draw.ellipse([cx - 56, cy - 56, cx + 56, cy + 56], fill=(*accent, 190))
+            draw.ellipse([cx - 32, cy - 68, cx + 76, cy + 44], fill=(0, 0, 0, 0))
+        elif shape == "orb":
+            for r in range(78, 8, -10):
+                a = int(20 + (1.0 - r / 78.0) * 140)
+                draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(*accent, a))
+        elif shape == "diamond":
+            for r in range(72, 14, -12):
+                a = int(28 + (1.0 - r / 72.0) * 145)
+                draw.polygon(
+                    [(cx, cy - r), (cx + r, cy), (cx, cy + r), (cx - r, cy)],
+                    outline=(*accent, a),
+                    width=3,
+                )
+        elif shape == "ring":
+            for r, a in ((74, 90), (54, 150), (34, 210)):
+                draw.ellipse(
+                    [cx - r, cy - r, cx + r, cy + r], outline=(*accent, a), width=4
+                )
+        else:
+            for i in range(8):
+                ang = math.radians(i * 45 + rng.randint(-8, 8))
+                r = rng.randint(46, 86)
+                draw.line(
+                    [
+                        (cx, cy),
+                        (cx + int(r * math.cos(ang)), cy + int(r * math.sin(ang))),
+                    ],
+                    fill=(*accent, 165),
+                    width=4,
+                )
+        img = img.filter(ImageFilter.GaussianBlur(radius=0.8))
+        out = self.stacks[0] / f"sprite2d_{abs(hash(seed_key)) % 999999}.png"
+        img.save(str(out), "PNG")
+        return out
+
+    def add_downloaded(
+        self, raw_bytes: bytes, slug: str, ext: str, used_hashes: set
+    ) -> Optional[Path]:
+        if len(raw_bytes) < 12_000:
+            return None
+        h = hashlib.md5(raw_bytes).hexdigest()
+        if h in used_hashes:
+            return None
+        out = self.stacks[0] / f"{slug}_{h[:8]}{ext}"
+        try:
+            out.write_bytes(raw_bytes)
+            with Image.open(out) as im:
+                im.verify()
+            with Image.open(out) as im:
+                if im.size[0] < 420 or im.size[1] < 320:
+                    out.unlink(missing_ok=True)
+                    return None
+            used_hashes.add(h)
+            return self._promote_file(out, 0)
+        except Exception:
+            out.unlink(missing_ok=True)
+            return None
 
 
 def cleanup_old_outputs(keep_last: int = KEEP_LAST_VIDEOS) -> None:
@@ -297,73 +402,110 @@ def _discover_gemini_models(api_key: str) -> List[str]:
         return []
 
 
-def _prompt_derived_beats(prompt: str, content_type: str) -> Dict[str, Any]:
+def _prompt_derived_beats(
+    prompt: str, content_type: str, channel_seed: int = 0
+) -> Dict[str, Any]:
     topic = clean_topic_phrase(prompt) or "reflection"
     short_title = " ".join(topic.split()[:4]).title()
-    beats = [
-        {
-            "narration": f"True justice never goes unnoticed in {topic}.",
-            "sprite_query": "golden calligraphy arch",
-            "camera": "zoom_in",
-        },
-        {
-            "narration": "Every word carries weight beyond what the eye sees.",
-            "sprite_query": "mosque dome sunlight",
-            "camera": "pan_right",
-        },
-        {
-            "narration": "Accounts are settled with complete precision and clarity.",
-            "sprite_query": "night sky stars desert",
-            "camera": "zoom_out",
-        },
-        {
-            "narration": "Reflect on what you choose to carry forward.",
-            "sprite_query": "lantern warm glow",
-            "camera": "pan_left",
-        },
+    variants = [
+        [
+            {
+                "narration": f"True justice never goes unnoticed in {topic}.",
+                "sprite_query": "golden calligraphy arch",
+                "camera": "zoom_in",
+            },
+            {
+                "narration": "Every word carries weight beyond what the eye sees.",
+                "sprite_query": "mosque dome sunlight",
+                "camera": "pan_right",
+            },
+            {
+                "narration": "Accounts are settled with complete precision and clarity.",
+                "sprite_query": "night sky stars desert",
+                "camera": "zoom_out",
+            },
+            {
+                "narration": "Reflect on what you choose to carry forward.",
+                "sprite_query": "lantern warm glow",
+                "camera": "pan_left",
+            },
+        ],
+        [
+            {
+                "narration": f"Pause for a quiet reflection on {topic}.",
+                "sprite_query": "islamic geometric pattern",
+                "camera": "pan_left",
+            },
+            {
+                "narration": "Stillness opens the heart to wisdom and mercy.",
+                "sprite_query": "sunrise desert dunes",
+                "camera": "zoom_in",
+            },
+            {
+                "narration": "Small sincere actions outlast loud temporary praise.",
+                "sprite_query": "courtyard fountain light",
+                "camera": "pan_right",
+            },
+            {
+                "narration": "Carry this light into your day with calm resolve.",
+                "sprite_query": "twilight mosque silhouette",
+                "camera": "zoom_out",
+            },
+        ],
     ]
+    beats = list(variants[channel_seed % len(variants)])
     if content_type == "video":
-        beats.extend(
-            [
-                {
-                    "narration": "Patience and integrity shape the outcome of every soul.",
-                    "sprite_query": "sand dunes horizon",
-                    "camera": "zoom_in",
-                },
-                {
-                    "narration": "A quiet reminder to stay grounded every single day.",
-                    "sprite_query": "calm water reflection",
-                    "camera": "zoom_out",
-                },
-            ]
+        beats.append(
+            {
+                "narration": "Patience and integrity shape the outcome of every soul.",
+                "sprite_query": "sand dunes horizon",
+                "camera": "zoom_in",
+            }
+        )
+        beats.append(
+            {
+                "narration": "May every step ahead be guided with peace.",
+                "sprite_query": "calm water reflection",
+                "camera": "zoom_out",
+            }
         )
     return {
         "title": short_title,
         "content_type": content_type,
-        "accent_color": [250, 204, 21],
+        "accent_color": [250, 204, 21] if channel_seed % 2 == 0 else [125, 211, 252],
         "source": "prompt_only_offline",
         "beats": beats,
     }
 
 
 def generate_beats_with_gemini(
-    prompt: str, domain: str = "general", content_type: str = "short"
+    prompt: str,
+    domain: str = "general",
+    content_type: str = "short",
+    channel_handle: str = "",
 ) -> Dict[str, Any]:
     load_env_file()
     topic = clean_topic_phrase(prompt) or prompt
     keys = get_gemini_keys()
+    channel_seed = sum(ord(c) for c in (channel_handle or "default"))
 
     is_short = content_type == "short"
     beat_count = "5-beat" if is_short else "7-beat"
     sent_guide = "8-14 words" if is_short else "12-18 words"
+    angle = (
+        "reflective storytelling"
+        if channel_seed % 2 == 0
+        else "crisp historical & practical insight"
+    )
 
     if keys:
         sys_prompt = (
             f"You are a viral YouTube {'Shorts' if is_short else 'Video'} scriptwriter.\n"
             f"Topic: {topic}\n"
             f"Domain: {domain}\n"
+            f"Channel Style Angle: {angle} (unique seed={channel_seed})\n"
             f"Format: {content_type.upper()} ({'9:16 vertical' if is_short else '16:9 widescreen'})\n"
-            f"Write a {beat_count} spoken script with NO hashtags, NO emojis, NO 'in this video', NO repeating sentences.\n"
+            f"Write a {beat_count} spoken script with NO hashtags, NO emojis, NO channel names, NO 'in this video', NO repeating sentences.\n"
             f"Each beat narration must be a distinct, natural sentence ({sent_guide}).\n"
             "Each sprite_query must be a UNIQUE, concrete 2-4 word visual search query (no repeating queries).\n"
             "Choose camera from: zoom_in, zoom_out, pan_right, pan_left.\n"
@@ -396,7 +538,9 @@ def generate_beats_with_gemini(
                     seen_narr = set()
                     clean_beats = []
                     for b in beats:
-                        n = sanitize_spoken_text(b.get("narration") or "")
+                        n = sanitize_spoken_text(
+                            b.get("narration") or "", extra_strip=(channel_handle,)
+                        )
                         if not n or n.lower() in seen_narr:
                             continue
                         seen_narr.add(n.lower())
@@ -418,12 +562,10 @@ def generate_beats_with_gemini(
                 except Exception:
                     continue
 
-    return _prompt_derived_beats(prompt, content_type)
+    return _prompt_derived_beats(prompt, content_type, channel_seed=channel_seed)
 
 
-def _download_valid_image(
-    url: str, out_file: Path, used_hashes: set, min_bytes: int = 12_000
-) -> bool:
+def _download_image_bytes(url: str) -> Optional[bytes]:
     try:
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(req, timeout=12) as resp:
@@ -432,25 +574,10 @@ def _download_valid_image(
                 url.lower().split("?")[0].endswith(e)
                 for e in (".png", ".jpg", ".jpeg", ".webp")
             ):
-                return False
-            raw = resp.read()
-        if len(raw) < min_bytes:
-            return False
-        h = hashlib.md5(raw).hexdigest()
-        if h in used_hashes:
-            return False
-        out_file.write_bytes(raw)
-        with Image.open(out_file) as im:
-            im.verify()
-        with Image.open(out_file) as im:
-            if im.size[0] < 420 or im.size[1] < 320:
-                out_file.unlink(missing_ok=True)
-                return False
-        used_hashes.add(h)
-        return True
+                return None
+            return resp.read()
     except Exception:
-        out_file.unlink(missing_ok=True)
-        return False
+        return None
 
 
 def _search_serper_google_images(query: str, max_results: int = 10) -> List[str]:
@@ -577,9 +704,10 @@ def fetch_beat_visual(
     used_hashes: set,
     topic_anchor: str,
     providers: List[Tuple[str, Callable[[str], List[str]], str]],
+    stack_mgr: SpriteStackManager,
 ) -> Optional[Path]:
-    """Always prioritizes a UNIQUE image per beat across active providers before reusing any local sprite."""
-    kws = SpriteManager.extract_keywords(query, max_words=4)
+    """Downloads a fresh image into stack_0 (rotating providers per beat) or pops from the 3-tier sprite stack."""
+    kws = stack_mgr.extract_keywords(query, max_words=4)
     base_q = " ".join(kws) or query
     anchor_q = (
         f"{topic_anchor} {base_q}"
@@ -587,7 +715,7 @@ def fetch_beat_visual(
         else base_q
     )
     short_q = kws[0] if kws else base_q
-    slug = "_".join(kws)[:36] or f"scene_{idx}"
+    slug = "_".join(kws)[:32] or f"scene_{idx}"
     q_map = {"anchor": anchor_q, "base": base_q, "short": short_q}
 
     n = len(providers)
@@ -597,21 +725,24 @@ def fetch_beat_visual(
     for label, fn, q_mode in ordered:
         q_str = q_map[q_mode]
         for url in fn(q_str):
+            raw = _download_image_bytes(url)
+            if not raw:
+                continue
             ext = ".png" if ".png" in url.lower().split("?")[0] else ".jpg"
-            out_file = SPRITE_CACHE / f"{slug}_{idx}_{label.lower()}{ext}"
-            if _download_valid_image(url, out_file, used_hashes):
-                print(f"  [visual {idx + 1}] {label} '{q_str}' -> {out_file.name}")
-                return out_file
+            saved = stack_mgr.add_downloaded(raw, f"{slug}_{idx}", ext, used_hashes)
+            if saved:
+                print(
+                    f"  [visual {idx + 1}] {label} '{q_str}' -> stack/{saved.parent.name}/{saved.name}"
+                )
+                return saved
 
-    local_hit = SpriteManager.find_local_match(query, used_hashes)
-    if local_hit:
-        used_hashes.add(SpriteManager._file_hash(local_hit))
-        print(f"  [visual {idx + 1}] Unique local fallback: {local_hit.name}")
-        return local_hit
+    popped = stack_mgr.pop_next_background(used_hashes)
+    if popped:
+        print(
+            f"  [visual {idx + 1}] Stack rotate -> {popped.parent.name}/{popped.name}"
+        )
+        return popped
 
-    print(
-        f"  [visual {idx + 1}] No unique image for '{base_q}' — using distinct gradient stage."
-    )
     return None
 
 
@@ -631,12 +762,12 @@ def make_fullbleed_frame(
     base = Image.new("RGB", (ow, oh), (10, 14, 26))
     draw = ImageDraw.Draw(base)
     ar, ag, ab = accent
-    shift = (beat_idx * 37) % 90
+    shift = (beat_idx * 41) % 95
     for y in range(oh):
         t = y / float(oh)
-        r = int(10 + shift * 0.35 + ar * 0.15 * (1.0 - t))
-        g = int(14 + shift * 0.25 + ag * 0.13 * (1.0 - t))
-        b = int(26 + shift * 0.45 + ab * 0.17 * (1.0 - t))
+        r = int(10 + shift * 0.35 + ar * 0.16 * (1.0 - t))
+        g = int(14 + shift * 0.25 + ag * 0.14 * (1.0 - t))
+        b = int(26 + shift * 0.45 + ab * 0.18 * (1.0 - t))
         draw.line(
             [(0, y), (ow, y)],
             fill=(max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b))),
@@ -647,10 +778,10 @@ def make_fullbleed_frame(
 def build_bottom_vignette() -> Image.Image:
     vig = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
     draw = ImageDraw.Draw(vig)
-    start_y = int(HEIGHT * 0.52)
+    start_y = int(HEIGHT * 0.50)
     for y in range(start_y, HEIGHT):
         t = (y - start_y) / float(HEIGHT - start_y)
-        alpha = int(210 * (t**1.35))
+        alpha = int(215 * (t**1.35))
         draw.line([(0, y), (WIDTH, y)], fill=(0, 0, 0, alpha))
     return vig
 
@@ -662,6 +793,76 @@ def load_font(size: int) -> ImageFont.ImageFont:
         except Exception:
             continue
     return ImageFont.load_default()
+
+
+def load_arabic_font(size: int) -> ImageFont.ImageFont:
+    for cand in AMIRI_FONT_CANDIDATES:
+        if cand.exists():
+            try:
+                return ImageFont.truetype(str(cand), size)
+            except Exception:
+                continue
+    return load_font(size)
+
+
+def reshape_arabic(text: str) -> str:
+    try:
+        from PIL import features
+
+        if features.check("raqm"):
+            return text
+    except Exception:
+        pass
+    return get_display(arabic_reshaper.reshape(text), base_dir="R")
+
+
+def draw_arabic_overlay(
+    draw: ImageDraw.ImageDraw, arabic_text: str, accent: Tuple[int, int, int]
+) -> None:
+    if not arabic_text:
+        return
+    max_w = int(WIDTH * 0.86)
+    font_size = 70 if HEIGHT > WIDTH else 58
+    while font_size >= 34:
+        font = load_arabic_font(font_size)
+        shaped = reshape_arabic(arabic_text)
+        bbox = draw.textbbox((0, 0), shaped, font=font)
+        if (bbox[2] - bbox[0]) <= max_w:
+            break
+        font_size -= 6
+    font = load_arabic_font(font_size)
+    words = arabic_text.split()
+    lines, cur = [], ""
+    for w in words:
+        test = f"{cur} {w}".strip()
+        if (
+            draw.textbbox((0, 0), reshape_arabic(test), font=font)[2] <= max_w
+            or not cur
+        ):
+            cur = test
+        else:
+            lines.append(cur)
+            cur = w
+    if cur:
+        lines.append(cur)
+    line_h = int(font_size * 1.45)
+    start_y = int(HEIGHT * (0.28 if HEIGHT > WIDTH else 0.22))
+    for i, ln in enumerate(lines[:4]):
+        shaped = reshape_arabic(ln)
+        bbox = draw.textbbox((0, 0), shaped, font=font)
+        x = (WIDTH - (bbox[2] - bbox[0])) // 2
+        y = start_y + i * line_h
+        draw.text(
+            (x, y),
+            shaped,
+            font=font,
+            fill=(255, 250, 235),
+            stroke_width=4,
+            stroke_fill=(0, 0, 0),
+        )
+    draw.rectangle(
+        [int(WIDTH * 0.38), start_y - 24, int(WIDTH * 0.62), start_y - 18], fill=accent
+    )
 
 
 def draw_safe_karaoke_captions(
@@ -692,7 +893,6 @@ def draw_safe_karaoke_captions(
     font = load_font(font_size)
     widths = [draw.textbbox((0, 0), w, font=font)[2] for w in chunk]
     total_w = sum(widths) + space_w * max(0, len(chunk) - 1)
-
     if total_w > max_line_w and len(chunk) > 2:
         mid = len(chunk) // 2
         lines = [(chunk[:mid], 0), (chunk[mid:], mid)]
@@ -701,7 +901,6 @@ def draw_safe_karaoke_captions(
 
     base_y = int(HEIGHT * (0.73 if is_vertical else 0.79))
     line_h = font_size + 18
-
     for l_idx, (line_words, offset) in enumerate(lines):
         lw = [draw.textbbox((0, 0), w, font=font)[2] for w in line_words]
         ltw = sum(lw) + space_w * max(0, len(line_words) - 1)
@@ -772,31 +971,67 @@ def render_camera_crop(overscan: Image.Image, camera: str, bt: float) -> Image.I
     )
 
 
+def composite_moving_sprites(
+    frame_rgba: Image.Image,
+    sprite_imgs: List[Image.Image],
+    t_sec: float,
+    beat_idx: int,
+) -> None:
+    """Smoothly drifts and gently bobs 2 floating RGBA sprites per beat."""
+    for s_i, sp in enumerate(sprite_imgs):
+        phase = beat_idx * 1.7 + s_i * 2.9
+        speed = 0.55 + 0.25 * s_i
+        sw, sh = sp.size
+        cx = int(
+            WIDTH * (0.22 + 0.56 * s_i)
+            + math.sin(t_sec * speed + phase) * (WIDTH * 0.16)
+        )
+        cy = int(
+            HEIGHT * (0.22 + 0.36 * s_i)
+            + math.cos(t_sec * (speed * 0.85) + phase) * (HEIGHT * 0.08)
+        )
+        rot_angle = math.sin(t_sec * 0.7 + phase) * 9.0
+        rotated = sp.rotate(rot_angle, resample=Image.BILINEAR, expand=False)
+        frame_rgba.alpha_composite(rotated, dest=(cx - sw // 2, cy - sh // 2))
+
+
 def generate_media(
     prompt: str,
     content_type: str = "short",
     domain: str = "general",
     voice: str = "en-US-AndrewNeural",
+    channel_handle: str = "",
+    ayah_data: Optional[Dict[str, Any]] = None,
+    quran_api: Any = None,
+    reciter: str = "ar.mahermuaiqly",
 ) -> Path:
     global WIDTH, HEIGHT
     load_env_file()
     ct, fmt, WIDTH, HEIGHT = resolve_content_format(content_type)
 
-    SpriteManager.audit_and_clean()
+    channel_slug = (
+        re.sub(
+            r"[^a-z0-9_-]+", "_", (channel_handle or "default").lstrip("@").lower()
+        ).strip("_")
+        or "default"
+    )
+    stack_mgr = SpriteStackManager(channel_slug=channel_slug)
     topic_clean = clean_topic_phrase(prompt) or prompt
-    slug = re.sub(r"[^a-z0-9]+", "_", topic_clean.lower()).strip("_")[:32] or ct
+    slug = re.sub(r"[^a-z0-9]+", "_", topic_clean.lower()).strip("_")[:28] or ct
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    run_id = f"{ct}_{slug}_{stamp}"
+    run_id = f"{channel_slug}_{ct}_{slug}_{stamp}"
     work_dir = OUT_DIR / run_id
     work_dir.mkdir(parents=True, exist_ok=True)
 
     providers = get_active_image_providers()
     print(
-        f"[engine-v11] Content type: {ct.upper()} | Format: {fmt} ({WIDTH}x{HEIGHT}) | Providers: {[p[0] for p in providers]}"
+        f"[engine-v12] Channel={channel_slug} | Type={ct.upper()} ({fmt}) | Providers={[p[0] for p in providers]}"
     )
 
-    plan = generate_beats_with_gemini(prompt, domain=domain, content_type=ct)
-    beats = plan.get("beats") or []
+    plan = generate_beats_with_gemini(
+        prompt, domain=domain, content_type=ct, channel_handle=channel_handle
+    )
+    beats = list(plan.get("beats") or [])
     raw_accent = plan.get("accent_color") or [250, 204, 21]
     accent = (
         int(raw_accent[0]) if len(raw_accent) > 0 else 250,
@@ -806,36 +1041,101 @@ def generate_media(
 
     store = AutonomyStore()
     row_id = store.log_gemini(
-        domain, f"engine_v11_{ct}", prompt, json.dumps(plan, ensure_ascii=False)
+        domain,
+        f"engine_v12_{channel_slug}_{ct}",
+        prompt,
+        json.dumps(plan, ensure_ascii=False),
     )
     print(f"[db] Logged to data/studio.db (gemini_history id={row_id})")
+
+    # Insert real Arabic verse + reciter beat when ayah_data is provided
+    has_arabic = bool(ayah_data and (ayah_data.get("arabic") or "").strip())
+    if has_arabic and len(beats) >= 1:
+        arabic_beat = {
+            "narration": "",
+            "arabic": str(ayah_data.get("arabic", "")).strip(),
+            "surah": int(ayah_data.get("surah") or 0),
+            "ayah": int(ayah_data.get("ayah") or 0),
+            "sprite_query": f"{ayah_data.get('surah_name', 'mosque')} calligraphy",
+            "camera": "zoom_in",
+            "is_arabic_recitation": True,
+        }
+        beats.insert(1, arabic_beat)
+
+    # Pre-generate 2 unique floating 2D RGBA sprites per run for smooth motion integration
+    sprite_imgs: List[Image.Image] = []
+    for sp_idx in range(2):
+        sp_path = stack_mgr.create_2d_overlay_sprite(f"{run_id}_sp_{sp_idx}", accent)
+        sp_img = Image.open(sp_path).convert("RGBA")
+        sprite_imgs.append(sp_img)
 
     prepared, audio_files = [], []
     used_hashes: set = set()
     total_dur = 0.0
 
     for i, beat in enumerate(beats):
+        is_ar_rec = bool(beat.get("is_arabic_recitation"))
         narration = (
-            sanitize_spoken_text(beat.get("narration") or "")
-            or f"Reflection on {topic_clean}."
+            ""
+            if is_ar_rec
+            else (
+                sanitize_spoken_text(
+                    beat.get("narration") or "", extra_strip=(channel_handle,)
+                )
+                or f"Reflection on {topic_clean}."
+            )
         )
         query = (
             sanitize_spoken_text(beat.get("sprite_query") or topic_clean) or topic_clean
         )
         camera = beat.get("camera") or ("zoom_in" if i % 2 == 0 else "pan_right")
         img_path = fetch_beat_visual(
-            query, i, used_hashes, topic_anchor=topic_clean, providers=providers
+            query,
+            i,
+            used_hashes,
+            topic_anchor=topic_clean,
+            providers=providers,
+            stack_mgr=stack_mgr,
         )
         overscan = make_fullbleed_frame(img_path, accent, i)
 
         mp3 = work_dir / f"audio_{i:02d}.mp3"
-        asyncio.run(synth_audio(narration, voice, mp3))
+        if (
+            is_ar_rec
+            and quran_api is not None
+            and beat.get("surah")
+            and beat.get("ayah")
+        ):
+            try:
+                quran_api.download_ayah_audio(beat["surah"], beat["ayah"], reciter, mp3)
+            except Exception as exc:
+                print(f"  [reciter] Fallback silent beat ({exc})")
+                subprocess.run(
+                    [
+                        "ffmpeg",
+                        "-y",
+                        "-loglevel",
+                        "error",
+                        "-f",
+                        "lavfi",
+                        "-i",
+                        "anullsrc=r=44100:cl=mono",
+                        "-t",
+                        "3.0",
+                        str(mp3),
+                    ],
+                    check=True,
+                )
+        else:
+            asyncio.run(synth_audio(narration, voice, mp3))
+
         dur = get_duration(mp3)
         audio_files.append(mp3)
         prepared.append(
             {
                 "overscan": overscan,
-                "words": narration.split(),
+                "words": narration.split() if narration else [],
+                "arabic": beat.get("arabic", ""),
                 "camera": camera,
                 "dur": dur,
             }
@@ -906,13 +1206,20 @@ def generate_media(
     trans_frames = max(1, int(TRANSITION_SEC * FPS))
 
     prev_last_frame: Optional[Image.Image] = None
+    global_frame = 0
     for b_idx, item in enumerate(prepared):
         physics.trigger_beat_pulse()
         n_frames = max(1, int(item["dur"] * FPS))
-        overscan, words, camera = item["overscan"], item["words"], item["camera"]
+        overscan, words, arabic_txt, camera = (
+            item["overscan"],
+            item["words"],
+            item["arabic"],
+            item["camera"],
+        )
 
         for f in range(n_frames):
             bt = f / max(1, n_frames - 1)
+            t_sec = global_frame / float(FPS)
             frame = render_camera_crop(overscan, camera, bt)
 
             if prev_last_frame is not None and f < trans_frames:
@@ -920,18 +1227,22 @@ def generate_media(
                 frame = Image.blend(prev_last_frame, frame, alpha)
 
             frame_rgba = frame.convert("RGBA")
+            composite_moving_sprites(frame_rgba, sprite_imgs, t_sec, b_idx)
             frame_rgba.alpha_composite(vignette)
             canvas = frame_rgba.convert("RGB")
+            draw = ImageDraw.Draw(canvas)
 
+            if arabic_txt:
+                draw_arabic_overlay(draw, arabic_txt, accent)
             if words:
                 active_idx = min(len(words) - 1, int(bt * len(words)))
-                draw = ImageDraw.Draw(canvas)
                 draw_safe_karaoke_captions(draw, words, active_idx, accent)
 
             assert proc.stdin is not None
             proc.stdin.write(canvas.tobytes())
             if f == n_frames - 1:
                 prev_last_frame = render_camera_crop(overscan, camera, bt)
+            global_frame += 1
 
     assert proc.stdin is not None
     proc.stdin.close()
@@ -947,13 +1258,25 @@ def generate_with_fallback(
     prompt: str,
     content_type: str = "short",
     domain: str = "general",
+    channel_handle: str = "",
+    ayah_data: Optional[Dict[str, Any]] = None,
+    quran_api: Any = None,
+    reciter: str = "ar.mahermuaiqly",
 ) -> Path:
     ct, fmt, w, h = resolve_content_format(content_type)
     try:
-        return generate_media(prompt=prompt, content_type=ct, domain=domain)
+        return generate_media(
+            prompt=prompt,
+            content_type=ct,
+            domain=domain,
+            channel_handle=channel_handle,
+            ayah_data=ayah_data,
+            quran_api=quran_api,
+            reciter=reciter,
+        )
     except Exception as exc:
         print(
-            f"[fallback] Primary v11 engine failed ({exc}) -> legacy VideoEngine ({fmt}, {w}x{h})."
+            f"[fallback] Primary v12 engine failed ({exc}) -> legacy VideoEngine ({fmt}, {w}x{h})."
         )
         from omnicreator.production.video_engine import VideoEngine
 
@@ -992,4 +1315,4 @@ if __name__ == "__main__":
     main()
 
 
-""" [Block (1) End : Headless Multi-API Engine v11 (Clean Spoken Script + Per-Beat Unique Visuals + 9:16/16:9 Safe Framing)]"""
+""" [Block (1) End : Headless Multi-API Engine v12 (3-Tier Sprite Stack + 2D Motion Sprites + Real Arabic/Reciter + Channel Isolation)]"""
