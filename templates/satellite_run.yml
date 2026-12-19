@@ -1,0 +1,41 @@
+name: OmniCreator Satellite
+
+on:
+  schedule:
+    - cron: "30 5 * * *"
+  workflow_dispatch:
+    inputs:
+      content_type:
+        type: choice
+        default: "short"
+        options:
+          - "short"
+          - "video"
+      upload_mode:
+        type: choice
+        default: "auto"
+        options:
+          - "auto"
+          - "custom"
+      custom_upload_count:
+        type: string
+        default: "1"
+      force_run:
+        type: boolean
+        default: false
+      reset_satellite:
+        type: boolean
+        default: false
+
+jobs:
+  publish-channel:
+    permissions:
+      contents: write
+    uses: adnaanzshah/omnicore/.github/workflows/islamify_engine.yml@main
+    with:
+      content_type: ${{ github.event_name == 'workflow_dispatch' && inputs.content_type || 'short' }}
+      upload_mode: ${{ github.event_name == 'workflow_dispatch' && inputs.upload_mode || 'auto' }}
+      custom_upload_count: ${{ github.event_name == 'workflow_dispatch' && inputs.custom_upload_count || '1' }}
+      force_run: ${{ github.event_name == 'workflow_dispatch' && fromJSON(inputs.force_run || 'false') || false }}
+      reset_satellite: ${{ github.event_name == 'workflow_dispatch' && fromJSON(inputs.reset_satellite || 'false') || false }}
+    secrets: inherit
