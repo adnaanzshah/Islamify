@@ -907,9 +907,13 @@ def run_cloud_batch(
                     prompt=clean_prompt,
                     content_type=active_type,
                     domain="islamify",
+                    channel_handle=channel_handle,
+                    ayah_data=ayah_data,
+                    quran_api=studio.quran_api,
+                    reciter=reciter,
                 )
                 dur = studio.video_engine._probe_duration(out_path) or float(target_dur)
-                engine_used = f"v11-headless ({active_type})"
+                engine_used = f"v12-headless ({active_type})"
             except Exception as v11_exc:
                 # FALLBACK ONLY: Legacy VideoEngine
                 print(
