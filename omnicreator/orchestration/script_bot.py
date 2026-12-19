@@ -2,7 +2,7 @@
 
 from typing import Any, Dict
 
-from core.script_engine import ScriptEngine
+from omnicreator.intelligence.script_engine import ScriptEngine
 from omnicreator.orchestration.base_bot import BaseBot, LogBus
 
 

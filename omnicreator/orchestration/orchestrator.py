@@ -2,13 +2,10 @@
 
 from typing import Any, Dict, List, Optional
 
-from core.db_store import StudioDBStore
-from core.dsa import ScheduleMinHeap, VideoTrie
-from core.quran_api import QuranAPI
-from core.script_engine import ScriptEngine
-from core.seo_engine import SEOEngine
-from core.video_engine import VideoEngine
-from core.youtube_api import YouTubeAPI
+from omnicreator.content.domains.islamify.hub import QuranAPI
+from omnicreator.core.hub import ScheduleMinHeap, VideoTrie
+from omnicreator.data.hub import StudioDBStore
+from omnicreator.intelligence.script_engine import ScriptEngine
 from omnicreator.orchestration.base_bot import BaseBot, BotContext, BotUtils, LogBus
 from omnicreator.orchestration.render_bot import RenderBot
 from omnicreator.orchestration.scout_bot import ScoutBot
@@ -16,6 +13,9 @@ from omnicreator.orchestration.script_bot import ScriptBot
 from omnicreator.orchestration.seo_bot import SEOBot
 from omnicreator.orchestration.sync_bot import SyncBot
 from omnicreator.orchestration.upload_bot import UploadBot
+from omnicreator.production.hub import VideoEngine
+from omnicreator.publishing.hub import SEOEngine
+from omnicreator.publishing.platforms.hub import YouTubeAPI
 
 
 class StudioOrchestrator:

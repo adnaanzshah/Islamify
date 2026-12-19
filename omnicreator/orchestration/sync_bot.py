@@ -4,9 +4,9 @@ from datetime import datetime, timezone
 import threading
 from typing import Any, Dict, List, Optional
 
-from core.dsa import ScheduleMinHeap, VideoTrie
-from core.video_engine import OUTPUT_DIR
-from core.youtube_api import YouTubeAPI
+from omnicreator.core.dsa import ScheduleMinHeap, VideoTrie
+from omnicreator.production.video_engine import OUTPUT_DIR
+from omnicreator.publishing.platforms.youtube_api import YouTubeAPI
 from omnicreator.orchestration.base_bot import BaseBot, BotContext, LogBus
 
 

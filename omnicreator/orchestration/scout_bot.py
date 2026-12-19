@@ -3,7 +3,7 @@
 from queue import Empty, Queue
 from typing import Any, Dict, List
 
-from core.quran_api import QuranAPI
+from omnicreator.content.domains.islamify.quran_api import QuranAPI
 from omnicreator.orchestration.base_bot import BaseBot, LogBus
 
 

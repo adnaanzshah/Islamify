@@ -2,7 +2,7 @@
 
 from typing import Any, Dict, List, Optional
 
-from core.seo_engine import SEOEngine
+from omnicreator.publishing.seo_engine import SEOEngine
 from omnicreator.orchestration.base_bot import BaseBot, LogBus
 
 

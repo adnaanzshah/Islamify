@@ -22,7 +22,7 @@ from omnicreator.data.db_store import StudioDBStore
 from omnicreator.content.domains.islamify.quran_api import QuranAPI
 
 try:
-    from core.simulator import is_external_broll_enabled
+    from omnicreator.testing.simulator import is_external_broll_enabled
 except ImportError:
 
     def is_external_broll_enabled() -> bool:

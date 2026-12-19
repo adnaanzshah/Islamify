@@ -1,8 +1,5 @@
 # ==============================================================================
-# ISLAMIFY STUDIO — CLOUD CONTROL & LIVE STATUS
-# UPLOAD_TO_YOUTUBE=true/false controls live uploads vs local outputs/ only.
-# DYNAMIC_BUFFER=true auto-scales daily uploads (3 to 6/day) based on your
-# YouTube scheduled queue so you always build & maintain a 7-day buffer.
+# OMNICREATOR STUDIO — CLOUD CONTROL & LIVE STATUS
 # ==============================================================================
 
 [SETTINGS]
@@ -24,27 +21,34 @@ UPLOAD_MODE=schedule
 GAP_MINUTES=180
 TARGET_DURATION_SEC=15
 SCHEDULE_AHEAD_DAYS=7
-TODAY_DATE_UTC=2026-12-13
+TODAY_DATE_UTC=2026-12-19
 UPLOADED_TODAY=0
 SERIES_INDEX=0
-SERIES_NEXT_AYAH=2
+SERIES_NEXT_AYAH=3
 SERIES_RECITER=ar.mahermuaiqly
 SLOT_INDEX_TODAY=0
 
 [LIVE_STATUS]
-LAST_RUN_UTC=13/12/26 11:54:13 UTC
-LAST_RESULT=Completed 0/3 this run | ERROR: Missing token.json and client_secret.json
-LAST_UPLOADED_VIDEO=None
+LAST_RUN_UTC=19/12/26 05:37:20 UTC
+LAST_RESULT=Completed 1/1 this run (0/1 today, target +7d buffer)
+LAST_UPLOADED_VIDEO=[LOCAL] islamify_ai_short_s103_a2.mp4 | Surah Al-Asr Day 2/3 | 103:2 #Shorts #islamify-ai
+LAST_VIDEO_URL=N/A
+LAST_SCHEDULED_IST=local-only
+LAST_PILLAR=series
+LAST_RECITER=ar.mahermuaiqly
+LAST_DURATION_SEC=15.0s
+LAST_RUN_ELAPSED_SEC=11.7s
+ACTIVE_ISSUES_COUNT=0
 REMAINING_TODAY=5
 BUFFER_STATUS=0 scheduled ahead (0.0d / 7d target) -> catch-up 5/day
-SERIES_PROGRESS=Surah 103 (Al-Asr) Ayah 2/3 [Catalog: 114 Surahs] | Reciter: ar.mahermuaiqly
-SPRITES_TOTAL=60
-RENDERS_HISTORY_COUNT=0
+SERIES_PROGRESS=Surah 103 (Al-Asr) Ayah 3/3 [Catalog: 114 Surahs] | Reciter: ar.mahermuaiqly
+SPRITES_TOTAL=59
+RENDERS_HISTORY_COUNT=1
 NICHE_30D_ROWS=0
 AI_TOPICS_COUNT=0
 DB_IDEAS_COUNT=0
 X_AI_SCORE=0.0
 X_AI_R2=0.0
-STORAGE_USED_MB=12.46 / 1024.0 MB (1.2%)
-STORAGE_FREE_MB=1011.54 MB
+STORAGE_USED_MB=24.28 / 1024.0 MB (2.4%)
+STORAGE_FREE_MB=999.72 MB
 DAILY_NOTE=

@@ -11,12 +11,12 @@ import sys
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from bots.base_bot import IST
-from bots.team import StudioOrchestrator
-from core.db_store import StudioDBStore
-from core.rl_niche_model import WeeklyRLModelManager
-from core.storage_manager import DynamicStorageManager
-from core.video_engine import DYNAMIC_SPRITE_DIR
+from omnicreator.orchestration.base_bot import IST
+from omnicreator.orchestration.hub import StudioOrchestrator
+from omnicreator.data.db_store import StudioDBStore
+from omnicreator.intelligence.rl_niche_model import WeeklyRLModelManager
+from omnicreator.storage.storage_manager import DynamicStorageManager
+from omnicreator.production.video_engine import DYNAMIC_SPRITE_DIR
 from omnicreator.runner.issue_tracker import IssueTracker
 
 # Always resolve workspace to the active channel/engine folder (Path.cwd()),

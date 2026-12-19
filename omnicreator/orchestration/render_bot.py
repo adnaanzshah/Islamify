@@ -6,9 +6,9 @@ import random
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from core.db_store import StudioDBStore
-from core.quran_api import QuranAPI
-from core.video_engine import VideoEngine
+from omnicreator.data.db_store import StudioDBStore
+from omnicreator.content.domains.islamify.quran_api import QuranAPI
+from omnicreator.production.video_engine import VideoEngine
 from omnicreator.orchestration.base_bot import BaseBot, BotContext, IST, LogBus
 
 

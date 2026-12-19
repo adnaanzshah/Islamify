@@ -5,7 +5,7 @@ from pathlib import Path
 from queue import Empty, Queue
 from typing import Any, Dict
 
-from core.youtube_api import YouTubeAPI
+from omnicreator.publishing.platforms.youtube_api import YouTubeAPI
 from omnicreator.orchestration.base_bot import BaseBot, LogBus
 
 
