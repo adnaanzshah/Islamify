@@ -683,6 +683,27 @@ def _resolve_run_dimensions(content_type: str) -> Tuple[str, int, int]:
     return "short", 1080, 1920
 
 
+def _clean_for_speech(
+    text: str, channel_name: str = "", channel_handle: str = ""
+) -> str:
+    cleaned = re.sub(r"https?://\S+", "", text or "")
+    cleaned = re.sub(r"#\w+", "", cleaned)
+    cleaned = cleaned.replace("|", " ")
+    for token in (
+        channel_name,
+        channel_handle,
+        channel_handle.lstrip("@"),
+        "islamify-ai",
+        "islamify-reflections",
+        "islamify",
+    ):
+        if token:
+            cleaned = re.sub(re.escape(token), "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\b\d{1,3}:\d{1,3}(?:-\d{1,3})?\b", "", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" .,-–—")
+    return cleaned
+
+
 def run_cloud_batch(
     override_count: int = -1,
     dry_run: bool = False,
@@ -789,6 +810,8 @@ def run_cloud_batch(
             f"[cloud:{channel_handle}] X AI content_ideas pool ready: {added_ideas} total idea(s)."
         )
 
+    # Channel-isolated pillar offset so two separate satellites don't pick the same pillar/order
+    channel_seed = sum(ord(ch) for ch in (channel_handle or "default"))
     pillars = ["series", "x_ai", "sunnah"]
     existing_utc_dates: List[datetime] = list(buffer_info.get("future_dates") or [])
     min_gap_sec = max(1800, int(cfg.get("GAP_MINUTES", 180)) * 60)
@@ -834,7 +857,9 @@ def run_cloud_batch(
         from sandbox_prompt import generate_media as v11_generate_media
 
         for idx in range(count):
-            pillar = pillars[(cfg["SLOT_INDEX_TODAY"] + idx) % len(pillars)]
+            pillar = pillars[
+                (cfg["SLOT_INDEX_TODAY"] + idx + channel_seed) % len(pillars)
+            ]
             publish_ist = (
                 future_slots[idx % len(future_slots)] if mode == "schedule" else None
             )
@@ -859,25 +884,23 @@ def run_cloud_batch(
                 rl_winning_tags=rl_winning_tags,
             )
             target_dur = 28 if is_summary else duration
-            spoken_english = (
+            spoken_english = _clean_for_speech(
                 ayah_data.get("english")
                 if (pillar == "sunnah" or is_summary)
-                else script.get("english_text") or ayah_data.get("english", "")
+                else script.get("english_text") or ayah_data.get("english", ""),
+                channel_name=channel_name,
+                channel_handle=channel_handle,
             )
-            prompt_text = f"{seo_meta['title']}. {script.get('intro_text', '')} {spoken_english}".strip()
+            spoken_intro = _clean_for_speech(
+                script.get("intro_text", ""),
+                channel_name=channel_name,
+                channel_handle=channel_handle,
+            )
 
-            try:
-                out_path = v11_generate_media(
-                    prompt=prompt_text,
-                    content_type=active_type,
-                    domain="islamify",
-                )
-                dur = studio.video_engine._probe_duration(out_path) or float(target_dur)
-                engine_used = f"v11-headless ({active_type})"
-            except Exception as v11_exc:
-                print(
-                    f"[cloud:{channel_handle}] v11 engine failed ({v11_exc}) -> fallback VideoEngine"
-                )
+            # Quran/Islamify verses MUST recite the actual Arabic verse via QuranAPI + render Arabic text
+            is_quran_verse = bool((ayah_data.get("arabic") or "").strip()) and surah > 0
+
+            if is_quran_verse:
                 out_path, dur = studio.video_engine.render_video(
                     ayah_data=ayah_data,
                     quran_api=studio.quran_api,
@@ -888,14 +911,53 @@ def run_cloud_batch(
                     strict_duration=True,
                     voice="random",
                     reciter=reciter,
-                    intro_text=script["intro_text"],
+                    intro_text=spoken_intro
+                    or f"Surah {ayah_data.get('surah_name', '')}",
                     english_text=spoken_english,
                     extra_sprite_topics=rl_winning_tags,
                     channel_name=channel_name,
                     channel_handle=channel_handle,
                     progress_cb=lambda msg: print(f"  -> {msg}"),
                 )
-                engine_used = f"fallback-legacy ({active_type})"
+                engine_used = f"quran-reciter ({active_type})"
+            else:
+                clean_prompt = _clean_for_speech(
+                    f"{ayah_data.get('surah_name', '')}. {spoken_intro} {spoken_english}",
+                    channel_name=channel_name,
+                    channel_handle=channel_handle,
+                )
+                try:
+                    out_path = v11_generate_media(
+                        prompt=clean_prompt,
+                        content_type=active_type,
+                        domain="islamify",
+                    )
+                    dur = studio.video_engine._probe_duration(out_path) or float(
+                        target_dur
+                    )
+                    engine_used = f"v11-headless ({active_type})"
+                except Exception as v11_exc:
+                    print(
+                        f"[cloud:{channel_handle}] v11 engine failed ({v11_exc}) -> fallback VideoEngine"
+                    )
+                    out_path, dur = studio.video_engine.render_video(
+                        ayah_data=ayah_data,
+                        quran_api=studio.quran_api,
+                        content_type=active_type,
+                        width=out_w,
+                        height=out_h,
+                        target_duration=target_dur,
+                        strict_duration=True,
+                        voice="random",
+                        reciter=reciter,
+                        intro_text=spoken_intro,
+                        english_text=spoken_english,
+                        extra_sprite_topics=rl_winning_tags,
+                        channel_name=channel_name,
+                        channel_handle=channel_handle,
+                        progress_cb=lambda msg: print(f"  -> {msg}"),
+                    )
+                    engine_used = f"fallback-legacy ({active_type})"
 
             print(
                 f"[cloud:{channel_handle}] Rendered via {engine_used}: {out_path.name} ({dur}s) | {seo_meta['title']}"
